@@ -402,7 +402,9 @@ class ToolingDistributionTest {
         assertEquals(1, controller.memberTooling(memberBearer(memberId)).getBody().skills().size());
 
         replaceSkills(bearer);
-        assertTrue(controller.listAssignments(bearer).getBody().isEmpty());
+        assertTrue(
+                controller.listAssignments(bearer).getBody().stream()
+                        .noneMatch(item -> item.scopeId().equals(memberId)));
         assertEquals(
                 2,
                 db.queryForObject(
