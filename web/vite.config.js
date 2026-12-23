@@ -8,6 +8,7 @@ const https = tlsKey ? { key:readFileSync(tlsKey),cert:readFileSync(tlsCert),min
 
 export default defineConfig({
   plugins: [vue()],
+  test: { environment: 'jsdom' },
   server: { https, port: Number(process.env.WORKDSH_WEB_PORT || 11520),
     proxy: { '/api': process.env.WORKDSH_ADMIN_URL || 'http://127.0.0.1:11519' } },
 })

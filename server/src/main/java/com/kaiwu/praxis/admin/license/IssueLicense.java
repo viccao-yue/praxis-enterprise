@@ -1,14 +1,13 @@
 package com.kaiwu.praxis.admin.license;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** Signs one license file. Not a server bean. */
 public final class IssueLicense {
@@ -25,14 +24,27 @@ public final class IssueLicense {
                 throw new IllegalArgumentException("缺少 customer、installation-id、not-after 或 seats");
             }
             String keyPath = System.getenv("WORKDSH_LICENSE_PRIVATE_KEY");
-            if (keyPath == null || keyPath.isBlank()) throw new IllegalArgumentException("未设置 WORKDSH_LICENSE_PRIVATE_KEY");
-            Instant start = options.containsKey("not-before")
-                    ? Instant.parse(options.get("not-before")).truncatedTo(ChronoUnit.SECONDS)
-                    : Instant.now().truncatedTo(ChronoUnit.SECONDS);
-            String payload = LicenseDocument.canonical(customer, installationId, start, Instant.parse(notAfter),
-                    LicenseDocument.parseSeats(seats), featureFlag(options.get("sharing")), featureFlag(options.get("model-gateway")), featureFlag(options.get("session-view")));
+            if (keyPath == null || keyPath.isBlank())
+                throw new IllegalArgumentException("未设置 WORKDSH_LICENSE_PRIVATE_KEY");
+            Instant start =
+                    options.containsKey("not-before")
+                            ? Instant.parse(options.get("not-before"))
+                                    .truncatedTo(ChronoUnit.SECONDS)
+                            : Instant.now().truncatedTo(ChronoUnit.SECONDS);
+            String payload =
+                    LicenseDocument.canonical(
+                            customer,
+                            installationId,
+                            start,
+                            Instant.parse(notAfter),
+                            LicenseDocument.parseSeats(seats),
+                            featureFlag(options.get("sharing")),
+                            featureFlag(options.get("model-gateway")),
+                            featureFlag(options.get("session-view")));
             LicenseDocument.parse(payload);
-            String signature = LicenseVerifier.sign(PemKeys.privateKey(Files.readString(Path.of(keyPath))), payload);
+            String signature =
+                    LicenseVerifier.sign(
+                            PemKeys.privateKey(Files.readString(Path.of(keyPath))), payload);
             ObjectNode file = new ObjectMapper().createObjectNode();
             file.put("v", 1);
             file.put("payload", payload);
@@ -58,7 +70,8 @@ public final class IssueLicense {
     private static Map<String, String> options(String[] args) {
         Map<String, String> options = new LinkedHashMap<>();
         for (int i = 0; i < args.length; i++) {
-            if (!args[i].startsWith("--") || i + 1 >= args.length) throw new IllegalArgumentException("参数不完整");
+            if (!args[i].startsWith("--") || i + 1 >= args.length)
+                throw new IllegalArgumentException("参数不完整");
             options.put(args[i].substring(2), args[++i]);
         }
         return options;

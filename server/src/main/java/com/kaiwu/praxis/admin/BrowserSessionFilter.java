@@ -1,17 +1,16 @@
 package com.kaiwu.praxis.admin;
 
-import java.io.IOException;
-import java.util.Collections;
-import java.util.Enumeration;
-import java.util.LinkedHashSet;
-import java.util.Set;
-
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -27,22 +26,34 @@ public class BrowserSessionFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+    protected void doFilterInternal(
+            HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String path = request.getRequestURI();
-        if (!path.startsWith("/api/")) { chain.doFilter(request, response); return; }
+        if (!path.startsWith("/api/")) {
+            chain.doFilter(request, response);
+            return;
+        }
         String token = null;
         if (request.getCookies() != null) {
             for (Cookie cookie : request.getCookies()) {
-                if (COOKIE_NAME.equals(cookie.getName())) { token = cookie.getValue(); break; }
+                if (COOKIE_NAME.equals(cookie.getName())) {
+                    token = cookie.getValue();
+                    break;
+                }
             }
         }
         boolean browserLogin = path.equals("/api/auth/browser-login");
         if (browserLogin || token != null) {
             String site = request.getHeader("Sec-Fetch-Site");
-            if ("cross-site".equals(site)) { response.sendError(403); return; }
-            if (!isRead(request.getMethod()) && !originAllowed(request, request.getHeader("Origin"))) {
-                response.sendError(403); return;
+            if ("cross-site".equals(site)) {
+                response.sendError(403);
+                return;
+            }
+            if (!isRead(request.getMethod())
+                    && !originAllowed(request, request.getHeader("Origin"))) {
+                response.sendError(403);
+                return;
             }
         }
         if (token == null || request.getHeader("Authorization") != null) {
@@ -50,21 +61,31 @@ public class BrowserSessionFilter extends OncePerRequestFilter {
             return;
         }
         String authorization = "Bearer " + token;
-        chain.doFilter(new HttpServletRequestWrapper(request) {
-            @Override public String getHeader(String name) {
-                return "Authorization".equalsIgnoreCase(name) ? authorization : super.getHeader(name);
-            }
-            @Override public Enumeration<String> getHeaders(String name) {
-                return "Authorization".equalsIgnoreCase(name)
-                        ? Collections.enumeration(Set.of(authorization)) : super.getHeaders(name);
-            }
-            @Override public Enumeration<String> getHeaderNames() {
-                Set<String> names = new LinkedHashSet<>();
-                super.getHeaderNames().asIterator().forEachRemaining(names::add);
-                names.add("Authorization");
-                return Collections.enumeration(names);
-            }
-        }, response);
+        chain.doFilter(
+                new HttpServletRequestWrapper(request) {
+                    @Override
+                    public String getHeader(String name) {
+                        return "Authorization".equalsIgnoreCase(name)
+                                ? authorization
+                                : super.getHeader(name);
+                    }
+
+                    @Override
+                    public Enumeration<String> getHeaders(String name) {
+                        return "Authorization".equalsIgnoreCase(name)
+                                ? Collections.enumeration(Set.of(authorization))
+                                : super.getHeaders(name);
+                    }
+
+                    @Override
+                    public Enumeration<String> getHeaderNames() {
+                        Set<String> names = new LinkedHashSet<>();
+                        super.getHeaderNames().asIterator().forEachRemaining(names::add);
+                        names.add("Authorization");
+                        return Collections.enumeration(names);
+                    }
+                },
+                response);
     }
 
     private boolean originAllowed(HttpServletRequest request, String origin) {
@@ -77,8 +98,12 @@ public class BrowserSessionFilter extends OncePerRequestFilter {
     static String requestOrigin(HttpServletRequest request) {
         String host = firstHop(request.getHeader("X-Forwarded-Host"));
         if (host == null || host.isBlank()) host = request.getHeader("Host");
-        if (host == null || host.isBlank()) host = request.getServerName()
-                + (request.getServerPort() == 80 || request.getServerPort() == 443 ? "" : ":" + request.getServerPort());
+        if (host == null || host.isBlank())
+            host =
+                    request.getServerName()
+                            + (request.getServerPort() == 80 || request.getServerPort() == 443
+                                    ? ""
+                                    : ":" + request.getServerPort());
         String proto = firstHop(request.getHeader("X-Forwarded-Proto"));
         if (proto == null || proto.isBlank()) proto = request.getScheme();
         return proto + "://" + host;
@@ -90,5 +115,7 @@ public class BrowserSessionFilter extends OncePerRequestFilter {
         return (comma < 0 ? value : value.substring(0, comma)).trim();
     }
 
-    private static boolean isRead(String method) { return method.equals("GET") || method.equals("HEAD"); }
+    private static boolean isRead(String method) {
+        return method.equals("GET") || method.equals("HEAD");
+    }
 }

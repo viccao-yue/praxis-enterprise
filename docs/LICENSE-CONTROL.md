@@ -102,14 +102,12 @@ openssl pkey -in license-private.pem -pubout -out server/src/main/resources/lice
 
 ## 4. 数据库
 
-在下面四个位置增加同一张表。不要改已有的 V001 到 V007。
+在下面两个位置增加同一张表。不要改已有的 V001 到 V007。
 
 - `server/src/main/resources/schema.sql`
-- `server/src/main/resources/schema-mysql.sql`
-- `server/src/main/resources/schema-sqlite.sql`
 - `deploy/postgres/migrations/V008__deployment_license.sql`
 
-Postgres 迁移给已有库用。`scripts/migrate-postgres.py` 按文件名 `V[0-9][0-9][0-9]__*.sql` 扫描，`V008` 会被执行。三个 schema 文件给新库初始化用。MySQL 语句使用和现有表一样的外键写法。
+Postgres 迁移给已有库用。`scripts/migrate-postgres.py` 按文件名 `V[0-9][0-9][0-9]__*.sql` 扫描，`V008` 会被执行。`schema.sql` 只给本地开发的 H2 库初始化用。
 
 ```sql
 create table if not exists deployment_licenses (
@@ -129,7 +127,7 @@ create table if not exists deployment_licenses (
 );
 ```
 
-`schema.sql` 和 `schema-sqlite.sql` 可以保持文件里现有的 inline `references` 风格。MySQL 文件跟该文件已有的 `foreign key` 风格。
+`schema.sql` 可以保持文件里现有的 inline `references` 风格。
 
 已有组织没有这行记录。`LicenseService.ensureInstallation(organizationId)` 在没有行时插入：`installation_id` 用 `UUID.randomUUID()`，许可证各列为空。并发插入撞上主键时再读一次。`AuthService.bootstrap` 创建组织和管理员之后立刻调用它。之后每次 `GET /api/admin/license` 和每次授权判断也调用它，这样已经初始化过的旧库不用手工补行。
 
@@ -184,7 +182,7 @@ void allowLogin(String organizationId, String role)
 
 `requireSeat` 先 `requireUsable`，再锁行，再数人数。`seatsUsed >= seats` 时抛 403 `席位已满`。判断发生在插入或重新启用之前，所以用的是「当前人数再加 1 是否超过」。
 
-锁的实现：`requireSeat` 由已经标了 `@Transactional` 的成员创建或更新调用，传播行为保持默认的 `REQUIRED`，禁止 `REQUIRES_NEW`。先锁住本组织的许可证行，再数 `members`。插入或重新启用成功后，`confirmSeats` 在同一个事务里再数一次；人数已经超过席位就抛出原来的 `席位已满`，事务回滚。换证同样先锁这一行，并且 `update` 的条件里再次比较席位和当前有效人数，条件不成立时不写库，返回 409。这样换证和加人交错时，后提交的一方会看到先提交的人数。SQLite 的 `lock` 不加 `for update`，写操作仍由数据库的单写者串起来；人数检查放在写入之后，所以超卖会被回滚。H2、PostgreSQL 和 MySQL 的 `lock` 会加 `for update`。
+锁的实现：`requireSeat` 由已经标了 `@Transactional` 的成员创建或更新调用，传播行为保持默认的 `REQUIRED`，禁止 `REQUIRES_NEW`。先锁住本组织的许可证行，再数 `members`。插入或重新启用成功后，`confirmSeats` 在同一个事务里再数一次；人数已经超过席位就抛出原来的 `席位已满`，事务回滚。换证同样先锁这一行，并且 `update` 的条件里再次比较席位和当前有效人数，条件不成立时不写库，返回 409。这样换证和加人交错时，后提交的一方会看到先提交的人数。H2、PostgreSQL 和 MySQL 的 `lock` 会加 `for update`。
 
 `replace` 验签后核对 `installationId`。这里的验签失败继续抛 400，因为这是在接收一份新文件。`seats < seatsUsed` 时抛 409，不写库。成功时在同一事务更新该行。`replace` 不写审计，它没有操作者。
 
@@ -257,7 +255,7 @@ Maven 可能把 `exec.args` 里的空格拆开。`customer` 含空格时改用�
 
 ## 10. 测试
 
-新增 `server/src/test/java/com/kaiwu/praxis/admin/LicenseControlTest.java`。H2 内存库、`MockMvc`、独立的 bootstrap 管理员。属性里 `workdsh.license.enforced=true`。用第 5 节的 `@Primary` 公钥接入测试密钥。断言错误文案时读 JSON 的 `detail`。
+新增 `server/src/test/java/com/kaiwu/praxis/admin/LicenseControlTest.java`。`@PostgresBacked`（独立的 PostgreSQL 测试库）、`MockMvc`、独立的 bootstrap 管理员。属性里 `workdsh.license.enforced=true`。用第 5 节的 `@Primary` 公钥接入测试密钥。断言错误文案时读 JSON 的 `detail`。
 
 下面每一条都是独立的 `@Test`。需要前面步骤的结果时，在本条里重新做一遍，不读取其他测试留下的数据。
 
@@ -285,7 +283,7 @@ Maven 可能把 `exec.args` 里的空格拆开。`customer` 含空格时改用�
 12. `sessionView=false`、其余授权有效时，`GET /api/admin/sessions` 返回 403 `企业授权未包含此功能`。
 13. 先上传一份有效许可证，三个功能可以都打开。用 SQL 插入一名 `must_change_password=false` 的管理员和一名同样已经设好密码的普通成员。管理员 `GET /api/admin/license` 返回 200，`PUT` 返回 403，`detail` 是 `只有所有者可以更新企业授权`。普通成员 `GET` 返回 403，`detail` 是 `Admin role required`。
 
-跑 `mvn -f server/pom.xml test`。现有测试因为 `enforced=false` 应继续通过。
+跑 `python3 scripts/test-server.py`。现有测试因为 `enforced=false` 应继续通过。
 
 ## 11. 跟着 开物Praxis 升级
 

@@ -9,8 +9,6 @@ FIXED = {
     'deploy/docker/admin-loopback-front.mjs': 'deploy/docker/admin-loopback-front.mjs',
     'scripts/migrate-postgres.py': 'scripts/migrate-postgres.py',
     'deploy/postgres/runtime-grants.sql': 'deploy/postgres/runtime-grants.sql',
-    'deploy/mysql/schema.sql': 'server/src/main/resources/schema-mysql.sql',
-    'deploy/sqlite/schema.sql': 'server/src/main/resources/schema-sqlite.sql',
     'deploy/postgres/README.md': 'deploy/postgres/README.md',
     'docs/ENTERPRISE-DATABASES.md': 'docs/ENTERPRISE-DATABASES.md',
     'docs/DESKTOP-VISIBLE-SESSIONS-API.md': 'docs/DESKTOP-VISIBLE-SESSIONS-API.md',

@@ -6,7 +6,6 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.util.Base64;
-
 import org.springframework.stereotype.Component;
 
 @Component
@@ -34,7 +33,8 @@ public class LicenseVerifier {
         } catch (GeneralSecurityException e) {
             throw LicenseTexts.bad(LicenseTexts.BAD_SIGNATURE);
         }
-        if (!payload.equals(document.canonicalPayload())) throw LicenseTexts.bad(LicenseTexts.BAD_FORMAT);
+        if (!payload.equals(document.canonicalPayload()))
+            throw LicenseTexts.bad(LicenseTexts.BAD_FORMAT);
         return document;
     }
 
