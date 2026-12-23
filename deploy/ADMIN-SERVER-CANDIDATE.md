@@ -2,7 +2,7 @@
 
 这是后台 JAR、管理 Web、数据库维护脚本的封闭候选，不包含成员 DSH 进程、官方 runtime、企业插件安装、账号、密钥、证书或业务数据。
 
-构建 `mvn -f server/pom.xml clean test package` 与 `npm --prefix web run build` 后，使用 `python3 scripts/pack-admin-release.py --output /absolute/new/admin.zip`。安装使用 `python3 scripts/install-admin-release.py ARCHIVE NEW_VERSION_DIRECTORY`；已有目录不会被覆盖，文件数/类型/字节数/SHA256必须与清单一致，不自动启动服务。
+构建 `python3 scripts/test-server.py`（Docker 起临时 PostgreSQL 跑全量测试并打包）与 `npm --prefix web run build` 后，使用 `python3 scripts/pack-admin-release.py --output /absolute/new/admin.zip`。安装使用 `python3 scripts/install-admin-release.py ARCHIVE NEW_VERSION_DIRECTORY`；已有目录不会被覆盖，文件数/类型/字节数/SHA256必须与清单一致，不自动启动服务。
 
 在安装目录执行 `docker build -f deploy/docker/Admin.Dockerfile --build-arg JAVA_IMAGE=<approved-image>@sha256:<digest> -t <candidate-image> .`。Java镜像必须显式固定。运行配置通过受限 env-file 或服务器 secret 提供；设置固定 `PORT`、`WORKDSH_ADMIN_WEB_ORIGIN`、数据库 Profile/JDBC 和授权加密/服务密钥。后台 `/api/auth/me` 未登录返回401可用于就绪检查，管理员入口使用后台内附静态 Web。数据库 schema 只初始化新开发验收库，不移植旧测试账号、旧模型数据或个人目录。
 

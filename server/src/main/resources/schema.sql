@@ -17,16 +17,19 @@ create table if not exists auth_sessions (
   token_hash varchar(64) primary key,
   member_id varchar(36) not null references members(id),
   expires_at timestamp not null,
-  channel varchar(16) not null default 'desktop'
+  channel varchar(16) not null default 'desktop',
+  desktop_renewal_limit timestamp
 );
 create table if not exists audit_events (
   id varchar(36) primary key,
   organization_id varchar(36) not null,
   actor_id varchar(36) not null,
   action varchar(80) not null,
-  target_id varchar(36),
+  target_id varchar(64),
   occurred_at timestamp not null
 );
+-- Development databases created before the target was widened from 36.
+alter table audit_events alter column target_id set data type varchar(64);
 create table if not exists collaboration_handoffs (
   id varchar(36) primary key,
   organization_id varchar(36) not null references organizations(id),
@@ -125,6 +128,25 @@ create table if not exists organization_model_gateway (organization_id varchar(1
 create table if not exists organization_model_providers (organization_id varchar(128) primary key, revision bigint not null, providers_json text not null);
 
 create table if not exists organization_model_gateway_keys (organization_id varchar(128) primary key, encrypted_key text not null);
+
+create table if not exists organization_tooling_mcp (
+ organization_id varchar(128) primary key,
+ revision bigint not null,
+ mcps_json text not null
+);
+create table if not exists organization_tooling_skills (
+ organization_id varchar(128) primary key,
+ revision bigint not null,
+ skills_json text not null
+);
+create table if not exists organization_tooling_assignments (
+ organization_id varchar(128) not null,
+ scope_type varchar(16) not null,
+ scope_id varchar(128) not null,
+ revision bigint not null,
+ assignment_json text not null,
+ primary key (organization_id, scope_type, scope_id)
+);
 
 -- Client-submitted Desktop visible text has its own immutable namespace.
 create table if not exists member_desktop_body_sessions (

@@ -11,7 +11,7 @@
 | 开物Praxis 个人端 | 桌面客户端仓库 | 个人工作台、本机 Agent 与工具、公司模型选择、同事分享及协作 |
 | 开物Praxis 管理后台 | 本仓库 | 成员账号、组织与权限、协作数据、正文只读审计和内部模型转发 |
 
-管理员部署本后台，创建成员账号并提供公司后台地址；配置公司模型后，再提供内部模型 API 地址与访问 Key。员工在个人端安装并启用企业连接插件后登录公司账号。模型需在客户端的「自定义模型 API」中单独配置，登录不会自动添加公司模型。
+管理员部署本后台，创建成员账号并提供公司后台地址；配置公司模型后，再提供内部模型 API 地址与访问 Key。员工在个人端安装并启用企业连接插件后登录公司账号。模型需在客户端的「自定义模型 API」中单独配置，登录不会自动添加公司模型。组织 MCP / Skill 可由控制台配置并按部门或成员覆盖启用，桌面端登录后通过 `GET /api/member/tooling` 拉取生效配置（见 [桌面工具下发](docs/DESKTOP-TOOLING-DISTRIBUTION.md)）。
 
 安装企业连接插件不等于获得企业成员权限。独立业务插件可复用企业身份服务请求公司后台；业务接口仍需在后台检查成员与业务权限。本后台不自动提供报表等自定义业务接口。
 
@@ -39,7 +39,7 @@ npm ci
 npm run dev
 ```
 
-本地开发：管理网页 `http://127.0.0.1:11520/`，Java `11519`。服务默认监听 `0.0.0.0`（可用 `BIND_ADDRESS` 收紧）。`WORKDSH_ADMIN_WEB_ORIGIN` 留空时按请求 Host 自动判定管理端同源，适合现场 IP 不固定；前后端分离或 HTTPS 时再显式配置该地址。默认开发数据库为 `server/data` 下的 H2。企业服务器显式选择 `enterprise-mysql`、`enterprise-postgres` 或测试用 `enterprise-sqlite`；见 [数据库配置](docs/ENTERPRISE-DATABASES.md)。开发态旧测试数据库与 Profile 不做兼容迁移；使用当前新库 schema 初始化独立验收环境。不要对已运行数据库直接重跑新库 schema。
+本地开发：管理网页 `http://127.0.0.1:11520/`，Java `11519`。服务默认监听 `0.0.0.0`（可用 `BIND_ADDRESS` 收紧）。`WORKDSH_ADMIN_WEB_ORIGIN` 留空时按请求 Host 自动判定管理端同源，适合现场 IP 不固定；前后端分离或 HTTPS 时再显式配置该地址。默认开发数据库为 `server/data` 下的 H2。企业服务器只交付 PostgreSQL，显式选择 `enterprise-postgres`；见 [数据库配置](docs/ENTERPRISE-DATABASES.md)。开发态旧测试数据库与 Profile 不做兼容迁移；使用当前新库 schema 初始化独立验收环境。不要对已运行数据库直接重跑新库 schema。
 
 后台私密存储需要 `WORKDSH_SECRETS_ENCRYPTION_KEY`（32 字节随机密钥的 Base64）和服务器间 `WORKDSH_SECRETS_SERVICE_KEY`。凭据在包外管理，不下发浏览器。登录只使用实际成员密码，没有简单测试账号替换逻辑。
 
@@ -58,13 +58,18 @@ npm run dev
 ## 构建与候选交付
 
 ```sh
-mvn -f server/pom.xml clean test package
+python3 scripts/test-server.py          # Docker 起临时 PostgreSQL，跑 mvn verify（测试、格式检查、打包）
+npm --prefix web test                   # 控制台冒烟测试（jsdom + 假后端）
 npm --prefix web run build
 python3 scripts/test-admin-release.py
 python3 scripts/test-admin-packaged.py --java /absolute/path/to/java
 node --test scripts/test-admin-loopback-front.mjs
 python3 scripts/pack-admin-release.py --output /private/tmp/kaiwu-praxis-admin-candidate.zip
 ```
+
+后端测试只跑真实 PostgreSQL（现场唯一交付的数据库），需要本机有 Docker；没有测试库时测试会直接失败。跑单个测试：`python3 scripts/test-server.py -Dtest=MemberLoginTest test`。Java 代码由 Spotless 统一格式，`mvn verify` 会检查，提交前执行 `mvn -f server/pom.xml spotless:apply`。数据库说明见 [企业数据库](docs/ENTERPRISE-DATABASES.md)。
+
+管理网页按页面拆分：`web/src/App.vue` 只负责登录态、导航和刷新；每个页面是 `web/src/pages/` 下的一个组件，自己持有本页状态；各页共用的账号、成员、部门、策略和操作记录在 `web/src/console.js`。新增页面时在 `App.vue` 的 `pages` 表和侧边菜单各加一项。
 
 封闭包只收录后台 JAR、管理前端、已审查 Docker 配方、数据库维护文件。包不含成员运行实例、数据库、账号、密钥、证书或个人 Home。安装器 `scripts/install-admin-release.py` 校验清单与 SHA256，拒绝覆盖或不安全路径；详细步骤见 [后台交付](deploy/ADMIN-SERVER-CANDIDATE.md)。
 

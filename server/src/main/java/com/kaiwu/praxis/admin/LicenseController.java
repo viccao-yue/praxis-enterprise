@@ -1,8 +1,10 @@
 package com.kaiwu.praxis.admin;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.kaiwu.praxis.admin.license.LicenseService;
+import com.kaiwu.praxis.admin.license.LicenseTexts;
 import java.util.HashSet;
 import java.util.Set;
-
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -10,24 +12,21 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.kaiwu.praxis.admin.license.LicenseService;
-import com.kaiwu.praxis.admin.license.LicenseTexts;
-
 @RestController
 public class LicenseController {
     private final AuthService auth;
     private final LicenseService licenses;
-    private final MemberController members;
+    private final AuditLog audit;
 
-    public LicenseController(AuthService auth, LicenseService licenses, MemberController members) {
+    public LicenseController(AuthService auth, LicenseService licenses, AuditLog audit) {
         this.auth = auth;
         this.licenses = licenses;
-        this.members = members;
+        this.audit = audit;
     }
 
     @GetMapping("/api/admin/license")
-    public LicenseService.View view(@RequestHeader(value = "Authorization", required = false) String bearer) {
+    public LicenseService.View view(
+            @RequestHeader(value = "Authorization", required = false) String bearer) {
         var actor = auth.actor(bearer);
         auth.requireReady(actor);
         auth.requireAdmin(actor);
@@ -36,8 +35,9 @@ public class LicenseController {
 
     @PutMapping("/api/admin/license")
     @Transactional
-    public LicenseService.View replace(@RequestHeader(value = "Authorization", required = false) String bearer,
-                                       @RequestBody JsonNode body) {
+    public LicenseService.View replace(
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+            @RequestBody JsonNode body) {
         var actor = auth.actor(bearer);
         auth.requireReady(actor);
         auth.requireAdmin(actor);
@@ -46,13 +46,20 @@ public class LicenseController {
         Set<String> names = new HashSet<>();
         body.fieldNames().forEachRemaining(names::add);
         JsonNode version = body.get("v");
-        if (!names.equals(Set.of("v", "payload", "signature")) || version == null || !version.isIntegralNumber()
-                || !version.canConvertToLong() || version.longValue() != 1L
-                || !body.get("payload").isTextual() || !body.get("signature").isTextual()) {
+        if (!names.equals(Set.of("v", "payload", "signature"))
+                || version == null
+                || !version.isIntegralNumber()
+                || !version.canConvertToLong()
+                || version.longValue() != 1L
+                || !body.get("payload").isTextual()
+                || !body.get("signature").isTextual()) {
             throw LicenseTexts.bad(LicenseTexts.BAD_FORMAT);
         }
-        licenses.replace(actor.organizationId(), body.get("payload").asText(), body.get("signature").asText());
-        members.audit(actor, "license.uploaded", actor.organizationId());
+        licenses.replace(
+                actor.organizationId(),
+                body.get("payload").asText(),
+                body.get("signature").asText());
+        audit.record(actor, "license.uploaded", actor.organizationId());
         return licenses.view(actor.organizationId());
     }
 }

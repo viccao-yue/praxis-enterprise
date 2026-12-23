@@ -73,6 +73,6 @@
 
 现有组织管理员 `GET /api/admin/sessions` 列出未删除 Desktop 正文与正式 Web 会话；正文 ID 带 `desktop-body:` 前缀。`GET /api/admin/sessions/{memberId}/{serverSessionId}` 按当前管理权限及组织范围只读返回 text content，沿用分页和 `session.content.viewed` 审计。显示的正文时间为后台接收时间。普通成员和其他组织管理员不能读取；墓碑不再出现在管理列表/正文详情。
 
-本轮 H2 HTTP/并发测试、真实 SQLite 存储和 PostgreSQL 迁移链交付校验属于后台接口证据。它们不代替 Desktop 实际安装/同步、真实 PostgreSQL/MySQL、受信任 HTTPS 或 packaged-runtime 验收。
+后台接口的 HTTP/并发测试与存储测试跑在真实 PostgreSQL（迁移链建表、受限运行角色）上。它们不代替 Desktop 实际安装/同步、目标环境的 PostgreSQL、受信任 HTTPS 或 packaged-runtime 验收。
 
 独立官方 Host 联调已验证外置插件经真实 CLI 安装、同一官方服务实例、公开 Session append/flush 到本接口及管理员详情/访问审计。正文来自两条明确人工构造文字，模型/GUI 请求为零；临时 Java17/H2 与成员空间已清理。它不替代真实供应商模型、生产数据库、部署 HTTPS 或 Electron 图形验收。
