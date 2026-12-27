@@ -29,6 +29,13 @@ const mcpCatalog = {
   mcps: [{ id: 'filesystem', displayName: '文件系统', transport: 'stdio', command: 'npx', args: ['-y', 'fs'], url: '', headers: [], env: [{ name: 'TOKEN', hasValue: true }], enabled: true }],
 }
 const skillCatalog = { revision: 5, skills: [{ id: 'code-review', displayName: '代码审查', kind: 'markdown', body: '检查改动', enabled: true }] }
+const pluginCatalog = {
+  revision: 3,
+  plugins: [
+    { id: 'dsh-mineru', displayName: 'MinerU', description: '文档解析', source: 'bundled', packageName: 'dsh-mineru', version: '1.0.0', enabled: true },
+    { id: 'acme-notes', displayName: '笔记插件', description: '会议笔记', source: 'uploaded', packageName: 'acme-notes', version: '0.2.0', sha256: 'abc123', enabled: false },
+  ],
+}
 const providers = {
   revision: 3,
   providers: [{ id: 'company-deepseek', displayName: '公司 DeepSeek', baseUrl: 'https://api.example.test', protocol: 'openai-completions', enabled: true, hasKey: true, models: [{ id: 'deepseek-flash', displayName: 'DeepSeek Flash', contextWindow: null, maxOutputTokens: null, images: false }] }],
@@ -52,7 +59,13 @@ function backend(overrides = {}) {
     'PUT /api/admin/tooling/mcp': () => mcpCatalog,
     'GET /api/admin/tooling/skills': () => skillCatalog,
     'PUT /api/admin/tooling/skills': () => skillCatalog,
-    'GET /api/admin/tooling/assignments': () => [{ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: false }, skill: {} }],
+    'GET /api/admin/tooling/plugins': () => pluginCatalog,
+    'PUT /api/admin/tooling/plugins': () => pluginCatalog,
+    'POST /api/admin/tooling/plugins/upload': () => ({
+      revision: 4,
+      plugins: [...pluginCatalog.plugins, { id: 'demo-plugin', displayName: '演示插件', description: '', source: 'uploaded', packageName: 'demo-plugin', version: '0.1.0', sha256: 'def456', enabled: true }],
+    }),
+    'GET /api/admin/tooling/assignments': () => [{ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: false }, skill: {}, plugin: { 'dsh-mineru': false } }],
     'GET /api/admin/license': () => ({ installationId: 'install-0001', status: 'active', notAfter: '2030-01-01T00:00:00Z', customer: '示例客户', seats: 50, seatsUsed: 3, features: { sharing: true, modelGateway: false, sessionView: true } }),
     'PUT /api/admin/organization/policy': (body) => body,
     'POST /api/admin/members': (body) => ({ member: { id: 'm-9', ...body, active: true, revision: 1 }, temporaryPassword: 'Temp-Password-0001' }),
@@ -61,10 +74,10 @@ function backend(overrides = {}) {
     'PATCH /api/admin/organization': (body) => body,
     'POST /api/admin/tooling/mcp/filesystem/env/TOKEN/reveal': () => ({ value: 'stored-token-value' }),
     'POST /api/admin/model-providers/company-deepseek/reveal-key': () => ({ key: 'stored-provider-key' }),
-    'GET /api/admin/tooling/assignments/DEPARTMENT/d-1': () => ({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: false }, skill: { 'code-review': true } }),
-    'PUT /api/admin/tooling/assignments/DEPARTMENT/d-1': (body) => ({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 2, mcp: body.mcp || {}, skill: body.skill || {} }),
-    'GET /api/admin/tooling/assignments/MEMBER/m-2': () => ({ scopeType: 'MEMBER', scopeId: 'm-2', revision: 0, mcp: {}, skill: {} }),
-    'PUT /api/admin/tooling/assignments/MEMBER/m-2': (body) => ({ scopeType: 'MEMBER', scopeId: 'm-2', revision: 1, mcp: body.mcp || {}, skill: body.skill || {} }),
+    'GET /api/admin/tooling/assignments/DEPARTMENT/d-1': () => ({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: false }, skill: { 'code-review': true }, plugin: { 'dsh-mineru': false } }),
+    'PUT /api/admin/tooling/assignments/DEPARTMENT/d-1': (body) => ({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 2, mcp: body.mcp || {}, skill: body.skill || {}, plugin: body.plugin || {} }),
+    'GET /api/admin/tooling/assignments/MEMBER/m-2': () => ({ scopeType: 'MEMBER', scopeId: 'm-2', revision: 0, mcp: {}, skill: {}, plugin: {} }),
+    'PUT /api/admin/tooling/assignments/MEMBER/m-2': (body) => ({ scopeType: 'MEMBER', scopeId: 'm-2', revision: 1, mcp: body.mcp || {}, skill: body.skill || {}, plugin: body.plugin || {} }),
     'POST /api/auth/logout': () => null,
     'POST /api/auth/browser-login': () => owner,
     ...overrides,
@@ -72,7 +85,7 @@ function backend(overrides = {}) {
   const calls = []
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const method = init.method || 'GET'
-    const body = init.body ? JSON.parse(init.body) : undefined
+    const body = init.body instanceof FormData ? init.body : init.body ? JSON.parse(init.body) : undefined
     calls.push({ method, url, body })
     const route = routes[`${method} ${url.split('?')[0]}`]
     const result = route ? await route(body) : refuse(404)
@@ -379,7 +392,7 @@ describe('console pages', () => {
     await row.find('input[value="on"]').setValue(true)
     await button(wrapper, '保存部门规则').trigger('click')
     await flushPromises()
-    expect(calls.to('PUT', '/api/admin/tooling/assignments/DEPARTMENT/d-1')[0].body).toEqual({ expectedRevision: 1, mcp: { filesystem: true }, skill: null })
+    expect(calls.to('PUT', '/api/admin/tooling/assignments/DEPARTMENT/d-1')[0].body).toEqual({ expectedRevision: 1, mcp: { filesystem: true }, skill: null, plugin: null })
     expect(calls.to('GET', '/api/admin/tooling/assignments')).toHaveLength(2)
 
     await goTo(wrapper, '角色权限')
@@ -402,7 +415,7 @@ describe('console pages', () => {
     await toggle.trigger('click')
     await button(wrapper, '保存账号关联').trigger('click')
     await flushPromises()
-    expect(calls.to('PUT', '/api/admin/tooling/assignments/MEMBER/m-2')[0].body).toEqual({ expectedRevision: 0, mcp: { filesystem: true }, skill: null })
+    expect(calls.to('PUT', '/api/admin/tooling/assignments/MEMBER/m-2')[0].body).toEqual({ expectedRevision: 0, mcp: { filesystem: true }, skill: null, plugin: null })
   })
 
   it('keeps the later department when an earlier override response arrives late', async () => {
@@ -417,7 +430,7 @@ describe('console pages', () => {
       }),
       'GET /api/admin/tooling/assignments/DEPARTMENT/d-1': () => new Promise(resolve => { pending['d-1'] = resolve }),
       'GET /api/admin/tooling/assignments/DEPARTMENT/d-2': () => new Promise(resolve => { pending['d-2'] = resolve }),
-      'PUT /api/admin/tooling/assignments/DEPARTMENT/d-2': (body) => ({ scopeType: 'DEPARTMENT', scopeId: 'd-2', revision: 2, mcp: body.mcp || {}, skill: body.skill || {} }),
+      'PUT /api/admin/tooling/assignments/DEPARTMENT/d-2': (body) => ({ scopeType: 'DEPARTMENT', scopeId: 'd-2', revision: 2, mcp: body.mcp || {}, skill: body.skill || {}, plugin: body.plugin || {} }),
     })
     await goTo(wrapper, 'MCP')
     await tab(wrapper, '按部门').trigger('click')
@@ -429,16 +442,16 @@ describe('console pages', () => {
     await flushPromises()
     expect(button(wrapper, '保存部门规则').attributes('disabled')).toBeDefined()
 
-    pending['d-2']({ scopeType: 'DEPARTMENT', scopeId: 'd-2', revision: 1, mcp: { filesystem: false }, skill: {} })
+    pending['d-2']({ scopeType: 'DEPARTMENT', scopeId: 'd-2', revision: 1, mcp: { filesystem: false }, skill: {}, plugin: {} })
     await flushPromises()
-    pending['d-1']({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: true }, skill: {} })
+    pending['d-1']({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: true }, skill: {}, plugin: {} })
     await flushPromises()
 
     const row = wrapper.find('.policy-row')
     expect(row.find('input[value="off"]').element.checked).toBe(true)
     await button(wrapper, '保存部门规则').trigger('click')
     await flushPromises()
-    expect(calls.to('PUT', '/api/admin/tooling/assignments/DEPARTMENT/d-2')[0].body).toEqual({ expectedRevision: 1, mcp: { filesystem: false }, skill: null })
+    expect(calls.to('PUT', '/api/admin/tooling/assignments/DEPARTMENT/d-2')[0].body).toEqual({ expectedRevision: 1, mcp: { filesystem: false }, skill: null, plugin: null })
     expect(calls.to('PUT', '/api/admin/tooling/assignments/DEPARTMENT/d-1')).toHaveLength(0)
   })
 
@@ -450,7 +463,7 @@ describe('console pages', () => {
     expect(wrapper.find('.policy-row input[value="on"]').element.checked).toBe(true)
     await button(wrapper, '保存部门规则').trigger('click')
     await flushPromises()
-    expect(calls.to('PUT', '/api/admin/tooling/assignments/DEPARTMENT/d-1')[0].body).toEqual({ expectedRevision: 1, mcp: null, skill: { 'code-review': true } })
+    expect(calls.to('PUT', '/api/admin/tooling/assignments/DEPARTMENT/d-1')[0].body).toEqual({ expectedRevision: 1, mcp: null, skill: { 'code-review': true }, plugin: null })
   })
 
   it('counts the existing overrides on the MCP override tab', async () => {
@@ -461,6 +474,66 @@ describe('console pages', () => {
     expect(wrapper.findAll('.tooling-tab').map(item => item.text())).toEqual(['目录', '按账号', '按部门'])
     await tab(wrapper, '按部门').trigger('click')
     expect(wrapper.text()).toContain('越近的部门优先')
+  })
+
+  it('edits the plugin catalog and keeps the package name fixed', async () => {
+    const { calls, wrapper } = await open()
+    await goTo(wrapper, '插件库')
+    expect(heading(wrapper)).toBe('插件库')
+    expect(calls.to('GET', '/api/admin/tooling/plugins')).toHaveLength(1)
+    expect(calls.to('GET', '/api/admin/tooling/assignments')).toHaveLength(1)
+    expect(wrapper.find('.provider-card h3').text()).toBe('MinerU')
+    expect(wrapper.find('.provider-card').classes()).toContain('collapsed')
+    expect(wrapper.text()).toContain('dsh-mineru')
+    expect(wrapper.text()).toContain('上传插件包')
+    expect(wrapper.find('.plugin-upload-input').exists()).toBe(true)
+
+    await button(wrapper, '展开').trigger('click')
+    const packageName = wrapper.findAll('input').find(item => item.element.value === 'dsh-mineru')
+    expect(packageName.attributes('disabled')).toBeDefined()
+    await wrapper.findAll('input').find(item => item.element.value === 'MinerU').setValue('文档解析')
+
+    await wrapper.find('form.model-form').trigger('submit')
+    await flushPromises()
+    expect(calls.to('PUT', '/api/admin/tooling/plugins')[0].body).toEqual({
+      expectedRevision: 3,
+      plugins: [
+        { id: 'dsh-mineru', displayName: '文档解析', description: '文档解析', source: 'bundled', packageName: 'dsh-mineru', version: '1.0.0', enabled: true },
+        { id: 'acme-notes', displayName: '笔记插件', description: '会议笔记', source: 'uploaded', packageName: 'acme-notes', version: '0.2.0', enabled: false, sha256: 'abc123' },
+      ],
+    })
+  })
+
+  it('uploads a plugin package from the catalog', async () => {
+    const { calls, wrapper } = await open()
+    await goTo(wrapper, '插件库')
+    const input = wrapper.find('.plugin-upload-input')
+    const file = new File(['plugin-bytes'], 'demo-plugin.tgz', { type: 'application/gzip' })
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    await flushPromises()
+    const uploaded = calls.to('POST', '/api/admin/tooling/plugins/upload')[0]
+    expect(uploaded.body).toBeInstanceOf(FormData)
+    expect(uploaded.body.get('file').name).toBe('demo-plugin.tgz')
+    expect(wrapper.text()).toContain('演示插件')
+  })
+
+  it('associates a plugin with a login account', async () => {
+    const { calls, wrapper } = await open()
+    await goTo(wrapper, '插件库')
+    await tab(wrapper, '按账号').trigger('click')
+    expect(wrapper.text()).toContain('选择左侧账号')
+    await wrapper.findAll('.assign-member').find(item => item.text().includes('王小明')).trigger('click')
+    await flushPromises()
+    expect(calls.to('GET', '/api/admin/tooling/assignments/MEMBER/m-2')).toHaveLength(1)
+    expect(wrapper.text()).toContain('MinerU')
+    expect(wrapper.text()).toContain('部门「研发部」停用')
+    const toggle = wrapper.find('.assign-tools .arco-switch')
+    expect(toggle.classes()).not.toContain('arco-switch-checked')
+    await toggle.trigger('click')
+    await button(wrapper, '保存账号关联').trigger('click')
+    await flushPromises()
+    expect(calls.to('PUT', '/api/admin/tooling/assignments/MEMBER/m-2')[0].body).toEqual({ expectedRevision: 0, mcp: null, skill: null, plugin: { 'dsh-mineru': true } })
   })
 
   it('edits the Skill catalog', async () => {
