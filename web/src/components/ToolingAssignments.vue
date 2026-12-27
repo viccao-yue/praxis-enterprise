@@ -54,7 +54,7 @@ function linkedCount(memberId){
 
 <template>
 <template v-if="assignments.form.scopeType==='MEMBER'">
-<p class="muted">选择登录账号，打开开关即把 {{assignments.label}} 下发给该账号。未单独指定时，按组织默认和所在部门规则生效。</p>
+<p class="muted">选择登录账号，打开开关即把{{assignments.kind==='plugin'?'':' '}}{{assignments.label}}{{assignments.kind==='plugin'?'':' '}}下发给该账号。未单独指定时，按组织默认和所在部门规则生效。</p>
 <div class="assign-layout">
   <aside class="assign-members">
     <a-input-search v-model="memberQuery" allow-clear placeholder="搜索姓名、登录账号或部门"/>
@@ -67,7 +67,7 @@ function linkedCount(memberId){
   </aside>
   <div class="assign-tools">
     <a-empty v-if="!assignments.form.scopeId" description="选择左侧账号，配置要关联的工具"/>
-    <a-empty v-else-if="!items.length" :description="'请先在目录中添加 '+assignments.label"/>
+    <a-empty v-else-if="!items.length" :description="'请先在目录中配置 '+assignments.label"/>
     <template v-else>
       <div class="assign-tools-head">
         <div><h3>{{selectedMember?.displayName}}</h3><p class="muted">{{memberAccount(selectedMember)}} · {{memberDepartment(selectedMember)}}。打开开关即下发给该账号，关闭则该账号桌面不会拿到。</p></div>
@@ -86,7 +86,7 @@ function linkedCount(memberId){
 <p class="muted">部门规则对其下级部门同样生效，越近的部门优先；账号自己的指定优先于部门规则。</p>
 <div class="model-field" style="max-width:360px;margin:16px 0 24px"><span class="field-label">部门</span><a-select v-model="assignments.form.scopeId" :options="deptOptions" allow-clear placeholder="选择部门" @change="assignments.loadScope()"/></div>
 <template v-if="assignments.form.scopeId">
-<a-empty v-if="!items.length" :description="'请先在目录中添加 '+assignments.label"/>
+<a-empty v-if="!items.length" :description="'请先在目录中配置 '+assignments.label"/>
 <div v-for="item in items" :key="item.id" class="policy-row"><div><strong>{{item.displayName||item.id}}</strong><p class="muted">组织默认：{{item.enabled?'启用':'停用'}}</p></div><a-radio-group :model-value="assignments.state(item.id)" @change="val=>assignments.setState(item.id,val)"><a-radio value="inherit">继承</a-radio><a-radio value="on">强制启用</a-radio><a-radio value="off">强制停用</a-radio></a-radio-group></div>
 <div class="model-actions"><a-button type="primary" :loading="saving" :disabled="assignments.loading" @click="assignments.save()">保存部门规则</a-button></div>
 </template>

@@ -38,11 +38,11 @@ export function effectiveEnabled(item,kind,memberId,departmentId,departments,ass
 }
 
 /**
- * Department and member overrides of one catalog, `kind` being 'mcp' or 'skill'. An override is
- * stored per department or member for both kinds; each page reads and writes only its own.
+ * Department and member overrides of one catalog, `kind` being 'mcp', 'skill' or 'plugin'. An override is
+ * stored per department or member for every kind; each page reads and writes only its own.
  */
 export function useAssignments(kind,run,saving){
-  const label=kind==='mcp'?'MCP':'Skill'
+  const label=kind==='mcp'?'MCP':kind==='plugin'?'插件':'Skill'
   const all=ref([])
   const loading=ref(false)
   const form=reactive({scopeType:'MEMBER',scopeId:'',revision:0,map:{}})
@@ -76,11 +76,11 @@ export function useAssignments(kind,run,saving){
     if(loading.value){Message.error('关联规则还在加载，请稍后再保存');return}
     saving.value=true
     try{
-      // null leaves the other kind's part of the override as it is.
-      const body={expectedRevision:form.revision,mcp:kind==='mcp'?form.map:null,skill:kind==='skill'?form.map:null}
+      // null leaves the other kinds' part of the override as it is.
+      const body={expectedRevision:form.revision,mcp:kind==='mcp'?form.map:null,skill:kind==='skill'?form.map:null,plugin:kind==='plugin'?form.map:null}
       show(await run(()=>api(path(),{method:'PUT',body:JSON.stringify(body)})))
       await loadAll()
-      Message.success(form.scopeType==='MEMBER'?label+' 账号关联已保存':label+' 部门规则已保存')
+      Message.success((kind==='plugin'?label:label+' ')+(form.scopeType==='MEMBER'?'账号关联已保存':'部门规则已保存'))
     }catch{}finally{saving.value=false}
   }
   return reactive({label,kind,all,form,loading,count:computed(()=>all.value.length),reset,loadAll,loadScope,state,setState,save})
