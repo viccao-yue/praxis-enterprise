@@ -510,4 +510,185 @@ class ToolingDistributionTest {
         override(bearer, "MEMBER", memberId, null, Map.of("code-review", false));
         assertNotEquals(rotated, controller.memberTooling(memberBearer).getBody().fingerprint());
     }
+
+    @Test
+    void firstPluginCatalogReadSeedsOptionalBundledPlugins() {
+        String bearer = adminBearer();
+        var catalog = controller.readPlugins(bearer).getBody();
+        assertTrue(catalog.revision() >= 1);
+        var ids = catalog.plugins().stream().map(ToolingCatalog.Plugin::id).toList();
+        assertTrue(
+                ids.containsAll(
+                        List.of("workdsh-plugin-experts", "dsh-mineru", "dsh-vision-plugin")));
+        assertTrue(catalog.plugins().stream().allMatch(ToolingCatalog.Plugin::enabled));
+        assertTrue(
+                catalog.plugins().stream()
+                        .noneMatch(
+                                item ->
+                                        List.of(
+                                                        "workdsh-plugin-connectors",
+                                                        "workdsh-plugin-skills",
+                                                        "workdsh-enterprise-connection",
+                                                        "workdsh-provider-identity-enterprise")
+                                                .contains(item.packageName())));
+        assertEquals(
+                catalog.revision(),
+                controller.readPlugins(bearer).getBody().revision(),
+                "seeding happens once");
+        String memberBearer = memberBearer(member(org(bearer), null));
+        var delivered = controller.memberTooling(memberBearer).getBody();
+        assertEquals(catalog.revision(), delivered.pluginRevision());
+        assertEquals(
+                catalog.plugins().size(),
+                delivered.plugins().size(),
+                "enabled bundled plugins are delivered by default");
+        assertTrue(delivered.plugins().stream().allMatch(ToolingCatalog.Plugin::enabled));
+    }
+
+    @Test
+    void pluginUploadValidatesArchiveAndDepartmentMemberOverridesApply() throws Exception {
+        String bearer = adminBearer();
+        String org = org(bearer);
+        controller.readPlugins(bearer);
+        assertStatus(
+                400,
+                () -> upload(bearer, "notes.txt", pluginArchive("demo-plugin", "1.0.0", true)));
+        assertStatus(
+                400,
+                () ->
+                        upload(
+                                bearer,
+                                "missing-bundle.tgz",
+                                pluginArchive("demo-plugin", "1.0.0", false)));
+        assertStatus(
+                400,
+                () ->
+                        upload(
+                                bearer,
+                                "connectors.tgz",
+                                pluginArchive("workdsh-plugin-connectors", "1.0.0", true)));
+        assertStatus(400, () -> upload(bearer, "plain.tgz", "not-a-gzip".getBytes()));
+
+        var uploaded =
+                upload(bearer, "demo-plugin.tgz", pluginArchive("demo-plugin", "1.2.3", true))
+                        .getBody();
+        var demo =
+                uploaded.plugins().stream()
+                        .filter(item -> item.id().equals("demo-plugin"))
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals("uploaded", demo.source());
+        assertEquals("1.2.3", demo.version());
+        assertEquals(64, demo.sha256().length());
+        byte[] stored = controller.downloadPluginArchive(bearer, "demo-plugin").getBody();
+        assertEquals(demo.sha256(), PluginArchives.sha256(stored));
+
+        String root = department(org, null, "PluginRoot");
+        String leaf = department(org, root, "PluginLeaf");
+        String allowed = member(org, leaf);
+        String denied = member(org, null);
+        overridePlugin(bearer, "DEPARTMENT", root, Map.of("demo-plugin", false));
+        overridePlugin(bearer, "MEMBER", allowed, Map.of("demo-plugin", true, "dsh-mineru", false));
+
+        var allowedPull = controller.memberTooling(memberBearer(allowed)).getBody();
+        assertTrue(
+                allowedPull.plugins().stream().anyMatch(item -> item.id().equals("demo-plugin")));
+        assertTrue(
+                allowedPull.plugins().stream().noneMatch(item -> item.id().equals("dsh-mineru")));
+        assertEquals(
+                stored.length,
+                controller
+                        .downloadMemberPluginArchive(memberBearer(allowed), "demo-plugin")
+                        .getBody()
+                        .length);
+
+        var deniedPull = controller.memberTooling(memberBearer(denied)).getBody();
+        assertTrue(deniedPull.plugins().stream().anyMatch(item -> item.id().equals("demo-plugin")));
+        overridePlugin(bearer, "MEMBER", denied, Map.of("demo-plugin", false));
+        assertStatus(
+                403,
+                () -> controller.downloadMemberPluginArchive(memberBearer(denied), "demo-plugin"));
+    }
+
+    @Test
+    void consoleSessionCannotDownloadMemberPluginArchive() throws Exception {
+        String desktop = adminBearer();
+        upload(desktop, "demo-plugin.tgz", pluginArchive("console-plugin", "0.0.1", true));
+        String console = "Bearer " + auth.login(ADMIN, ADMIN_PASSWORD, "console").token();
+        assertStatus(403, () -> controller.memberTooling(console));
+        assertStatus(403, () -> controller.downloadMemberPluginArchive(console, "console-plugin"));
+        String memberBearer = memberBearer(member(org(desktop), null));
+        assertEquals(
+                200,
+                controller
+                        .downloadMemberPluginArchive(memberBearer, "console-plugin")
+                        .getStatusCode()
+                        .value());
+    }
+
+    org.springframework.http.ResponseEntity<ToolingCatalog.PluginCatalog> upload(
+            String bearer, String filename, byte[] bytes) throws Exception {
+        return controller.uploadPlugin(
+                bearer,
+                new org.springframework.mock.web.MockMultipartFile(
+                        "file", filename, "application/gzip", bytes),
+                null);
+    }
+
+    ToolingCatalog.Assignment overridePlugin(
+            String bearer, String scopeType, String scopeId, Map<String, Boolean> plugin) {
+        long revision = controller.readAssignment(bearer, scopeType, scopeId).getBody().revision();
+        return controller
+                .updateAssignment(
+                        bearer,
+                        scopeType,
+                        scopeId,
+                        new ToolingCatalog.AssignmentUpdate(revision, null, null, plugin))
+                .getBody();
+    }
+
+    static byte[] pluginArchive(String name, String version, boolean bundle) throws Exception {
+        String manifest =
+                bundle
+                        ? "{\"name\":\""
+                                + name
+                                + "\",\"version\":\""
+                                + version
+                                + "\",\"dsh\":{\"bundle\":{\"patch\":\"./cordis.patch.yml\"}}}"
+                        : "{\"name\":\"" + name + "\",\"version\":\"" + version + "\"}";
+        var tar = new java.io.ByteArrayOutputStream();
+        writeTarFile(
+                tar,
+                "package/package.json",
+                manifest.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        tar.write(new byte[1024]);
+        var gzip = new java.io.ByteArrayOutputStream();
+        try (var out = new java.util.zip.GZIPOutputStream(gzip)) {
+            out.write(tar.toByteArray());
+        }
+        return gzip.toByteArray();
+    }
+
+    static void writeTarFile(java.io.OutputStream out, String name, byte[] body) throws Exception {
+        byte[] header = new byte[512];
+        byte[] nameBytes = name.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        System.arraycopy(nameBytes, 0, header, 0, nameBytes.length);
+        String size = String.format("%011o", body.length);
+        System.arraycopy(
+                size.getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, header, 124, 11);
+        header[156] = '0';
+        System.arraycopy(
+                "ustar".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, header, 257, 5);
+        int checksum = 0;
+        for (int i = 0; i < 512; i++) checksum += (i >= 148 && i < 156) ? 32 : header[i] & 0xff;
+        String sum = String.format("%06o", checksum);
+        System.arraycopy(
+                sum.getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, header, 148, 6);
+        header[154] = 0;
+        header[155] = ' ';
+        out.write(header);
+        out.write(body);
+        int pad = (512 - (body.length % 512)) % 512;
+        if (pad > 0) out.write(new byte[pad]);
+    }
 }
