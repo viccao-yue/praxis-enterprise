@@ -8,6 +8,7 @@ spring:
       enabled: true
   servlet:
     multipart:
+      # Default remains 12MB; plugin .tgz uploads use the higher cap below.
       max-file-size: 12MB
       max-request-size: 13MB
   datasource:

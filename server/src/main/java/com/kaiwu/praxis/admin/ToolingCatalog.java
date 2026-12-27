@@ -39,47 +39,80 @@ public class ToolingCatalog {
 
     public record Skill(String id, String displayName, String kind, String body, boolean enabled) {}
 
+    public record Plugin(
+            String id,
+            String displayName,
+            String description,
+            String source,
+            String packageName,
+            String version,
+            String sha256,
+            boolean enabled) {}
+
     public record McpCatalog(long revision, List<McpServer> mcps) {}
 
     public record SkillCatalog(long revision, List<Skill> skills) {}
 
+    public record PluginCatalog(long revision, List<Plugin> plugins) {}
+
     public record McpUpdate(long expectedRevision, List<McpServer> mcps) {}
 
     public record SkillUpdate(long expectedRevision, List<Skill> skills) {}
+
+    public record PluginUpdate(long expectedRevision, List<Plugin> plugins) {}
+
+    public record PluginArchive(String pluginId, String sha256, long sizeBytes, byte[] bytes) {}
 
     public record Assignment(
             String scopeType,
             String scopeId,
             long revision,
             Map<String, Boolean> mcp,
-            Map<String, Boolean> skill) {}
+            Map<String, Boolean> skill,
+            Map<String, Boolean> plugin) {}
 
-    /** Null mcp/skill means leave that side unchanged; empty map clears that side. */
+    /** Null mcp/skill/plugin means leave that side unchanged; empty map clears that side. */
     public record AssignmentUpdate(
-            long expectedRevision, Map<String, Boolean> mcp, Map<String, Boolean> skill) {}
+            long expectedRevision,
+            Map<String, Boolean> mcp,
+            Map<String, Boolean> skill,
+            Map<String, Boolean> plugin) {
+        public AssignmentUpdate(
+                long expectedRevision, Map<String, Boolean> mcp, Map<String, Boolean> skill) {
+            this(expectedRevision, mcp, skill, null);
+        }
+    }
 
     /**
-     * {@code fingerprint} changes exactly when the delivered mcps/skills change; it is the value a
-     * desktop should compare. The revisions are informational: {@code departmentAssignmentRevision}
-     * is the sum over the member's department chain and can repeat after a department move.
+     * {@code fingerprint} changes exactly when the delivered mcps/skills/plugins change; it is the
+     * value a desktop should compare. The revisions are informational: {@code
+     * departmentAssignmentRevision} is the sum over the member's department chain and can repeat
+     * after a department move.
      */
     public record Effective(
             long mcpRevision,
             long skillRevision,
+            long pluginRevision,
             long departmentAssignmentRevision,
             long memberAssignmentRevision,
             String fingerprint,
             List<McpServer> mcps,
-            List<Skill> skills) {}
+            List<Skill> skills,
+            List<Plugin> plugins) {}
 
-    private record Delivered(List<McpServer> mcps, List<Skill> skills) {}
+    private record Delivered(List<McpServer> mcps, List<Skill> skills, List<Plugin> plugins) {}
 
     private record StoredMcp(long revision, List<McpServer> mcps) {}
 
     private record StoredSkill(long revision, List<Skill> skills) {}
 
+    private record StoredPlugin(long revision, List<Plugin> plugins) {}
+
     private record StoredAssignment(
-            long revision, Map<String, Boolean> mcp, Map<String, Boolean> skill) {}
+            long revision,
+            Map<String, Boolean> mcp,
+            Map<String, Boolean> skill,
+            Map<String, Boolean> plugin) {}
 
     private final JdbcTemplate db;
     private final AuthService auth;
@@ -87,6 +120,91 @@ public class ToolingCatalog {
     private final ObjectMapper json;
     private final AuditLog audit;
     private final LicenseService licenses;
+
+    private static final Set<String> RESERVED_PACKAGES =
+            Set.of(
+                    "workdsh-plugin-connectors",
+                    "workdsh-plugin-skills",
+                    "workdsh-enterprise-connection",
+                    "workdsh-provider-identity-enterprise",
+                    "workdsh-plugin-enterprise-collaboration");
+
+    /**
+     * Optional desktop Profile packages. Connectors, skills runtime, enterprise connection and
+     * enterprise identity stay out so MCP / Skill delivery cannot be switched off here.
+     */
+    private static final String[][] BUNDLED_PLUGIN_SEED = {
+        {
+            "workdsh-plugin-experts",
+            "专家",
+            "Reusable experts and expert teams.",
+            "workdsh-plugin-experts",
+            "0.1.0-alpha.9"
+        },
+        {
+            "workdsh-plugin-library",
+            "资料库",
+            "Local documents, revisions and task resources.",
+            "workdsh-plugin-library",
+            "0.1.0-alpha.8"
+        },
+        {
+            "workdsh-plugin-knowledge",
+            "知识库",
+            "Knowledge bases, retrieval and grounded Q&A.",
+            "workdsh-plugin-knowledge",
+            "0.2.0-alpha.57"
+        },
+        {
+            "workdsh-plugin-official-writing",
+            "公文写作",
+            "Official document writing and GB/T 9704 export.",
+            "workdsh-plugin-official-writing",
+            "0.1.0-alpha.34"
+        },
+        {
+            "workdsh-plugin-projects",
+            "项目",
+            "Tasks, configurations and assets by project.",
+            "workdsh-plugin-projects",
+            "0.1.0-alpha.4"
+        },
+        {
+            "workdsh-plugin-workbenches",
+            "工作台",
+            "Workbench platform Host services.",
+            "workdsh-plugin-workbenches",
+            "3.0.0-alpha.49"
+        },
+        {"cocofhu-skillhub", "SkillHub", "Community skill hub.", "@cocofhu/skillhub", "0.2.16"},
+        {"dshmarket", "插件市场", "Community plugin marketplace.", "dshmarket", "1.66.8"},
+        {"dsh-ui-appearance", "外观", "Appearance settings.", "dsh-ui-appearance", "0.1.23"},
+        {"dsh-better-sidebar", "侧栏", "Sidebar enhancements.", "dsh-better-sidebar", "0.28.0"},
+        {"xmanrui-dsh-im", "即时消息", "Instant messaging.", "@xmanrui/dsh-im", "5.4.0"},
+        {"dsh-mnemon", "记忆", "Session memory.", "dsh-mnemon", "0.5.47"},
+        {"dsh-vision-plugin", "视觉", "Vision tools.", "dsh-vision-plugin", "1.4.0"},
+        {"dsh-mineru", "MinerU", "Document parsing with MinerU.", "dsh-mineru", "0.1.15"},
+        {"dsh-remotion", "Remotion", "Video composition.", "dsh-remotion", "0.7.0"},
+        {"dsh-comfyui", "ComfyUI", "Image generation with ComfyUI.", "dsh-comfyui", "0.5.5"},
+        {"dsh-playwright-browser", "浏览器", "Browser automation.", "dsh-playwright-browser", "0.1.3"},
+        {
+            "bittersmilezzz-dsh-asr-voice",
+            "语音",
+            "Speech recognition.",
+            "@bittersmilezzz/dsh-asr-voice",
+            "0.4.7"
+        },
+        {"dsh-free-search", "搜索", "Web search.", "dsh-free-search", "0.9.31"},
+        {"dsh-context", "上下文", "Context tools.", "dsh-context", "0.85.1"},
+        {
+            "dsh-connect-workbuddy",
+            "WorkBuddy",
+            "WorkBuddy connection.",
+            "dsh-connect-workbuddy",
+            "5.36.1"
+        },
+        {"dsh-session-cleaner", "会话清理", "Session cleaner.", "dsh-session-cleaner", "0.7.9"}
+    };
 
     public ToolingCatalog(
             JdbcTemplate db,
@@ -114,6 +232,14 @@ public class ToolingCatalog {
         auth.requireAdmin(actor);
         StoredSkill stored = storedSkill(actor.organizationId());
         return new SkillCatalog(stored.revision(), stored.skills());
+    }
+
+    @Transactional
+    public PluginCatalog readPlugins(AuthService.Actor actor) {
+        auth.requireReady(actor);
+        auth.requireAdmin(actor);
+        StoredPlugin stored = storedPlugin(actor.organizationId());
+        return new PluginCatalog(stored.revision(), stored.plugins());
     }
 
     @Transactional
@@ -176,6 +302,106 @@ public class ToolingCatalog {
         return readSkills(actor);
     }
 
+    @Transactional
+    public PluginCatalog updatePlugins(AuthService.Actor actor, PluginUpdate update) {
+        auth.requireReady(actor);
+        auth.requireAdmin(actor);
+        if (update == null || update.expectedRevision() < 0 || update.plugins() == null)
+            bad("Invalid plugin catalog");
+        if (update.plugins().size() > 128) bad("Too many plugin entries");
+        String org = actor.organizationId();
+        db.queryForObject("select id from organizations where id=? for update", String.class, org);
+        StoredPlugin current = storedPlugin(org);
+        if (current.revision() != update.expectedRevision())
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Plugin catalog changed; refresh before saving");
+
+        Map<String, Plugin> previous = new LinkedHashMap<>();
+        for (Plugin item : current.plugins()) previous.put(item.id(), item);
+        Set<String> ids = new HashSet<>();
+        Set<String> bundledKept = new HashSet<>();
+        List<Plugin> next = new ArrayList<>();
+        for (Plugin incoming : update.plugins()) {
+            Plugin validated =
+                    validatePluginUpdate(
+                            incoming, previous.get(incoming == null ? null : incoming.id()));
+            if (!ids.add(validated.id())) bad("Duplicate plugin id");
+            if ("bundled".equals(validated.source())) bundledKept.add(validated.id());
+            next.add(validated);
+        }
+        for (Plugin item : current.plugins()) {
+            if ("bundled".equals(item.source()) && !bundledKept.contains(item.id()))
+                bad("Bundled plugins cannot be removed");
+        }
+        persistPlugin(org, current.revision(), next);
+        pruneOverrides(org, "plugin", ids);
+        dropRemovedArchives(org, ids);
+        audit.record(actor, "organization.tooling.plugin.updated", org);
+        return readPlugins(actor);
+    }
+
+    @Transactional
+    public PluginCatalog uploadPlugin(
+            AuthService.Actor actor, byte[] archive, String filename, Long expectedRevision) {
+        auth.requireReady(actor);
+        auth.requireAdmin(actor);
+        if (filename != null
+                && !filename.isBlank()
+                && !filename.toLowerCase().endsWith(".tgz")
+                && !filename.toLowerCase().endsWith(".tar.gz"))
+            bad("Plugin archive must be a .tgz");
+        PluginArchives.Manifest manifest = PluginArchives.read(archive, json);
+        rejectReservedPackage(manifest.name());
+        String id = PluginArchives.catalogId(manifest.name());
+        String org = actor.organizationId();
+        db.queryForObject("select id from organizations where id=? for update", String.class, org);
+        StoredPlugin current = storedPlugin(org);
+        if (expectedRevision != null && current.revision() != expectedRevision)
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Plugin catalog changed; refresh before saving");
+        Plugin existing =
+                current.plugins().stream()
+                        .filter(item -> item.id().equals(id))
+                        .findFirst()
+                        .orElse(null);
+        if (existing != null && "bundled".equals(existing.source()))
+            bad("Cannot replace a bundled plugin with an upload");
+        if (existing == null && current.plugins().size() >= 128) bad("Too many plugin entries");
+        String digest = PluginArchives.sha256(archive);
+        Plugin uploaded =
+                new Plugin(
+                        id,
+                        existing == null ? manifest.displayName() : existing.displayName(),
+                        existing == null ? manifest.description() : existing.description(),
+                        "uploaded",
+                        manifest.name(),
+                        manifest.version(),
+                        digest,
+                        existing == null || existing.enabled());
+        List<Plugin> next = new ArrayList<>();
+        boolean replaced = false;
+        for (Plugin item : current.plugins()) {
+            if (item.id().equals(id)) {
+                next.add(uploaded);
+                replaced = true;
+            } else next.add(item);
+        }
+        if (!replaced) next.add(uploaded);
+        persistPlugin(org, current.revision(), next);
+        upsertArchive(org, id, digest, archive);
+        audit.record(actor, "organization.tooling.plugin.uploaded", id);
+        return readPlugins(actor);
+    }
+
+    public PluginArchive downloadPluginArchive(AuthService.Actor actor, String pluginId) {
+        auth.requireReady(actor);
+        auth.requireAdmin(actor);
+        storedPlugin(actor.organizationId());
+        PluginArchive archive = storedArchive(actor.organizationId(), pluginId);
+        audit.record(actor, "organization.tooling.plugin.archive.downloaded", pluginId);
+        return archive;
+    }
+
     public String revealEnv(AuthService.Actor actor, String mcpId, String envName) {
         return revealSecret(actor, mcpId, envName, true);
     }
@@ -230,7 +456,11 @@ public class ToolingCatalog {
                                         rs.getString(4)),
                         actor.organizationId())
                 .stream()
-                .filter(item -> !item.mcp().isEmpty() || !item.skill().isEmpty())
+                .filter(
+                        item ->
+                                !item.mcp().isEmpty()
+                                        || !item.skill().isEmpty()
+                                        || !item.plugin().isEmpty())
                 .toList();
     }
 
@@ -238,6 +468,7 @@ public class ToolingCatalog {
         auth.requireReady(actor);
         auth.requireAdmin(actor);
         validateScope(actor.organizationId(), scopeType, scopeId);
+        storedPlugin(actor.organizationId());
         return storedAssignment(actor.organizationId(), scopeType, scopeId)
                 .map(
                         stored ->
@@ -246,8 +477,9 @@ public class ToolingCatalog {
                                         scopeId,
                                         stored.revision(),
                                         stored.mcp(),
-                                        stored.skill()))
-                .orElse(new Assignment(scopeType, scopeId, 0, Map.of(), Map.of()));
+                                        stored.skill(),
+                                        stored.plugin()))
+                .orElse(new Assignment(scopeType, scopeId, 0, Map.of(), Map.of(), Map.of()));
     }
 
     @Transactional
@@ -263,9 +495,11 @@ public class ToolingCatalog {
                 storedMcp(org).mcps().stream().map(McpServer::id).collect(Collectors.toSet());
         Set<String> skillIds =
                 storedSkill(org).skills().stream().map(Skill::id).collect(Collectors.toSet());
+        Set<String> pluginIds =
+                storedPlugin(org).plugins().stream().map(Plugin::id).collect(Collectors.toSet());
         StoredAssignment current =
                 storedAssignment(org, scopeType, scopeId)
-                        .orElse(new StoredAssignment(0, Map.of(), Map.of()));
+                        .orElse(new StoredAssignment(0, Map.of(), Map.of(), Map.of()));
         if (current.revision() != update.expectedRevision())
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "Tooling assignment changed; refresh before saving");
@@ -276,14 +510,20 @@ public class ToolingCatalog {
                 update.skill() == null
                         ? current.skill()
                         : normalizeOverrides(update.skill(), skillIds);
-        boolean cleared = mcp.isEmpty() && skill.isEmpty();
+        Map<String, Boolean> plugin =
+                update.plugin() == null
+                        ? current.plugin()
+                        : normalizeOverrides(update.plugin(), pluginIds);
+        boolean cleared = mcp.isEmpty() && skill.isEmpty() && plugin.isEmpty();
         try {
-            String payload = json.writeValueAsString(Map.of("mcp", mcp, "skill", skill));
+            String payload =
+                    json.writeValueAsString(Map.of("mcp", mcp, "skill", skill, "plugin", plugin));
             // An existing row is updated even when cleared: deleting it would restart the revision
             // at 0
             // and let a writer holding an old revision overwrite a later re-created override.
             if (current.revision() == 0) {
-                if (cleared) return new Assignment(scopeType, scopeId, 0, Map.of(), Map.of());
+                if (cleared)
+                    return new Assignment(scopeType, scopeId, 0, Map.of(), Map.of(), Map.of());
                 db.update(
                         "insert into organization_tooling_assignments(organization_id,scope_type,scope_id,revision,assignment_json) values(?,?,?,1,?)",
                         org,
@@ -316,6 +556,7 @@ public class ToolingCatalog {
         return readAssignment(actor, scopeType, scopeId);
     }
 
+    @Transactional
     public Effective resolveForMember(AuthService.Actor actor) {
         auth.requireReady(actor);
         // The console cookie must not be able to pull decrypted secrets: that would bypass the
@@ -326,6 +567,7 @@ public class ToolingCatalog {
         String org = actor.organizationId();
         StoredMcp mcpCatalog = storedMcp(org);
         StoredSkill skillCatalog = storedSkill(org);
+        StoredPlugin pluginCatalog = storedPlugin(org);
         // department_id is NULL for a member without a department; Stream.findFirst() throws on a
         // null element, so read the row by index.
         List<String> departmentRows =
@@ -336,12 +578,13 @@ public class ToolingCatalog {
         String departmentId = departmentRows.isEmpty() ? null : departmentRows.get(0);
         StoredAssignment member =
                 storedAssignment(org, "MEMBER", actor.id())
-                        .orElse(new StoredAssignment(0, Map.of(), Map.of()));
+                        .orElse(new StoredAssignment(0, Map.of(), Map.of(), Map.of()));
 
         // Layers are applied in order, so later ones win: root department ... nearest department,
         // member.
         List<Map<String, Boolean>> mcpLayers = new ArrayList<>();
         List<Map<String, Boolean>> skillLayers = new ArrayList<>();
+        List<Map<String, Boolean>> pluginLayers = new ArrayList<>();
         long departmentRevision = 0;
         for (String id : departmentChainFromRoot(org, departmentId)) {
             StoredAssignment department = storedAssignment(org, "DEPARTMENT", id).orElse(null);
@@ -349,9 +592,11 @@ public class ToolingCatalog {
             departmentRevision += department.revision();
             mcpLayers.add(department.mcp());
             skillLayers.add(department.skill());
+            pluginLayers.add(department.plugin());
         }
         mcpLayers.add(member.mcp());
         skillLayers.add(member.skill());
+        pluginLayers.add(member.plugin());
 
         // Everything delivered is in effect for this member, so `enabled` is always true here
         // (the catalog flag is only the organization default).
@@ -366,15 +611,47 @@ public class ToolingCatalog {
                 skills.add(
                         new Skill(item.id(), item.displayName(), item.kind(), item.body(), true));
         }
-        Delivered delivered = new Delivered(List.copyOf(mcps), List.copyOf(skills));
+        List<Plugin> plugins = new ArrayList<>();
+        for (Plugin item : pluginCatalog.plugins()) {
+            if (resolveEnabled(item.enabled(), pluginLayers, item.id()))
+                plugins.add(
+                        new Plugin(
+                                item.id(),
+                                item.displayName(),
+                                item.description(),
+                                item.source(),
+                                item.packageName(),
+                                item.version(),
+                                item.sha256(),
+                                true));
+        }
+        Delivered delivered =
+                new Delivered(List.copyOf(mcps), List.copyOf(skills), List.copyOf(plugins));
         return new Effective(
                 mcpCatalog.revision(),
                 skillCatalog.revision(),
+                pluginCatalog.revision(),
                 departmentRevision,
                 member.revision(),
                 fingerprint(delivered),
                 delivered.mcps(),
-                delivered.skills());
+                delivered.skills(),
+                delivered.plugins());
+    }
+
+    public PluginArchive downloadMemberPluginArchive(AuthService.Actor actor, String pluginId) {
+        Effective effective = resolveForMember(actor);
+        Plugin plugin =
+                effective.plugins().stream()
+                        .filter(item -> item.id().equals(pluginId))
+                        .findFirst()
+                        .orElseThrow(
+                                () ->
+                                        new ResponseStatusException(
+                                                HttpStatus.FORBIDDEN, "Plugin is not assigned"));
+        if (!"uploaded".equals(plugin.source()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Plugin archive not found");
+        return storedArchive(actor.organizationId(), pluginId);
     }
 
     /**
@@ -494,6 +771,35 @@ public class ToolingCatalog {
         return rows.isEmpty() ? new StoredSkill(0, List.of()) : rows.get(0);
     }
 
+    private StoredPlugin storedPlugin(String org) {
+        var rows =
+                db.query(
+                        "select revision,plugins_json from organization_tooling_plugins where organization_id=?",
+                        (rs, n) ->
+                                new StoredPlugin(
+                                        rs.getLong(1),
+                                        decodeList(
+                                                rs.getString(2),
+                                                new TypeReference<List<Plugin>>() {})),
+                        org);
+        if (!rows.isEmpty()) return rows.get(0);
+        db.queryForObject("select id from organizations where id=? for update", String.class, org);
+        rows =
+                db.query(
+                        "select revision,plugins_json from organization_tooling_plugins where organization_id=?",
+                        (rs, n) ->
+                                new StoredPlugin(
+                                        rs.getLong(1),
+                                        decodeList(
+                                                rs.getString(2),
+                                                new TypeReference<List<Plugin>>() {})),
+                        org);
+        if (!rows.isEmpty()) return rows.get(0);
+        List<Plugin> seed = bundledPluginSeed();
+        persistPlugin(org, 0, seed);
+        return new StoredPlugin(1, seed);
+    }
+
     private <T> List<T> decodeList(String payload, TypeReference<List<T>> type) {
         try {
             List<T> value = json.readValue(payload, type);
@@ -551,6 +857,30 @@ public class ToolingCatalog {
         }
     }
 
+    private void persistPlugin(String org, long currentRevision, List<Plugin> next) {
+        try {
+            String payload = json.writeValueAsString(next);
+            if (currentRevision == 0) {
+                db.update(
+                        "insert into organization_tooling_plugins(organization_id,revision,plugins_json) values(?,1,?)",
+                        org,
+                        payload);
+            } else if (db.update(
+                            "update organization_tooling_plugins set revision=?,plugins_json=? where organization_id=? and revision=?",
+                            currentRevision + 1,
+                            payload,
+                            org,
+                            currentRevision)
+                    != 1) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot save plugin catalog", e);
+        }
+    }
+
     /**
      * Drop overrides for catalog ids that are no longer present. Empty rows stay, with a new
      * revision.
@@ -569,10 +899,14 @@ public class ToolingCatalog {
         for (Assignment row : rows) {
             Map<String, Boolean> mcp = new LinkedHashMap<>(row.mcp());
             Map<String, Boolean> skill = new LinkedHashMap<>(row.skill());
-            Map<String, Boolean> side = "mcp".equals(kind) ? mcp : skill;
+            Map<String, Boolean> plugin = new LinkedHashMap<>(row.plugin());
+            Map<String, Boolean> side =
+                    "mcp".equals(kind) ? mcp : "skill".equals(kind) ? skill : plugin;
             if (!side.keySet().removeIf(id -> !kept.contains(id))) continue;
             try {
-                String payload = json.writeValueAsString(Map.of("mcp", mcp, "skill", skill));
+                String payload =
+                        json.writeValueAsString(
+                                Map.of("mcp", mcp, "skill", skill, "plugin", plugin));
                 db.update(
                         "update organization_tooling_assignments set revision=?,assignment_json=? where organization_id=? and scope_type=? and scope_id=? and revision=?",
                         row.revision() + 1,
@@ -597,7 +931,10 @@ public class ToolingCatalog {
                                     decodeAssignment(
                                             scopeType, scopeId, rs.getLong(1), rs.getString(2));
                             return new StoredAssignment(
-                                    decoded.revision(), decoded.mcp(), decoded.skill());
+                                    decoded.revision(),
+                                    decoded.mcp(),
+                                    decoded.skill(),
+                                    decoded.plugin());
                         },
                         org,
                         scopeType,
@@ -614,12 +951,16 @@ public class ToolingCatalog {
             Map<String, Boolean> skill =
                     json.convertValue(
                             root.getOrDefault("skill", Map.of()), new TypeReference<>() {});
+            Map<String, Boolean> plugin =
+                    json.convertValue(
+                            root.getOrDefault("plugin", Map.of()), new TypeReference<>() {});
             return new Assignment(
                     scopeType,
                     scopeId,
                     revision,
                     mcp == null ? Map.of() : Map.copyOf(mcp),
-                    skill == null ? Map.of() : Map.copyOf(skill));
+                    skill == null ? Map.of() : Map.copyOf(skill),
+                    plugin == null ? Map.of() : Map.copyOf(plugin));
         } catch (Exception e) {
             throw new IllegalStateException("Invalid tooling assignment");
         }
@@ -738,6 +1079,106 @@ public class ToolingCatalog {
             }
         }
         return fields;
+    }
+
+    private Plugin validatePluginUpdate(Plugin incoming, Plugin previous) {
+        if (incoming == null || previous == null) bad("Unknown plugin id");
+        if (incoming.displayName() == null
+                || incoming.displayName().isBlank()
+                || incoming.displayName().length() > 128) bad("Invalid plugin display name");
+        String description = incoming.description() == null ? "" : incoming.description();
+        if (description.length() > 2000) bad("Invalid plugin description");
+        if ("bundled".equals(previous.source())) {
+            if (incoming.packageName() != null
+                    && !incoming.packageName().isBlank()
+                    && !previous.packageName().equals(incoming.packageName()))
+                bad("Bundled plugin package name cannot change");
+            return new Plugin(
+                    previous.id(),
+                    incoming.displayName().trim(),
+                    description,
+                    "bundled",
+                    previous.packageName(),
+                    previous.version(),
+                    null,
+                    incoming.enabled());
+        }
+        if (!"uploaded".equals(previous.source())) bad("Invalid plugin source");
+        return new Plugin(
+                previous.id(),
+                incoming.displayName().trim(),
+                description,
+                "uploaded",
+                previous.packageName(),
+                previous.version(),
+                previous.sha256(),
+                incoming.enabled());
+    }
+
+    private static void rejectReservedPackage(String packageName) {
+        if (RESERVED_PACKAGES.contains(packageName))
+            bad("This plugin is part of the tooling runtime and cannot be catalogued");
+    }
+
+    private void upsertArchive(String org, String pluginId, String sha256, byte[] archive) {
+        int updated =
+                db.update(
+                        "update organization_tooling_plugin_archives set sha256=?,size_bytes=?,archive_bytes=? where organization_id=? and plugin_id=?",
+                        sha256,
+                        archive.length,
+                        archive,
+                        org,
+                        pluginId);
+        if (updated == 0)
+            db.update(
+                    "insert into organization_tooling_plugin_archives(organization_id,plugin_id,sha256,size_bytes,archive_bytes) values(?,?,?,?,?)",
+                    org,
+                    pluginId,
+                    sha256,
+                    archive.length,
+                    archive);
+    }
+
+    private PluginArchive storedArchive(String org, String pluginId) {
+        if (pluginId == null || pluginId.isBlank())
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Plugin archive not found");
+        var rows =
+                db.query(
+                        "select plugin_id,sha256,size_bytes,archive_bytes from organization_tooling_plugin_archives where organization_id=? and plugin_id=?",
+                        (rs, n) ->
+                                new PluginArchive(
+                                        rs.getString(1),
+                                        rs.getString(2),
+                                        rs.getLong(3),
+                                        rs.getBytes(4)),
+                        org,
+                        pluginId);
+        if (rows.isEmpty())
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Plugin archive not found");
+        return rows.get(0);
+    }
+
+    private void dropRemovedArchives(String org, Set<String> kept) {
+        var ids =
+                db.query(
+                        "select plugin_id from organization_tooling_plugin_archives where organization_id=?",
+                        (rs, n) -> rs.getString(1),
+                        org);
+        for (String id : ids) {
+            if (!kept.contains(id))
+                db.update(
+                        "delete from organization_tooling_plugin_archives where organization_id=? and plugin_id=?",
+                        org,
+                        id);
+        }
+    }
+
+    private static List<Plugin> bundledPluginSeed() {
+        List<Plugin> seed = new ArrayList<>();
+        for (String[] row : BUNDLED_PLUGIN_SEED) {
+            seed.add(new Plugin(row[0], row[1], row[2], "bundled", row[3], row[4], null, true));
+        }
+        return List.copyOf(seed);
     }
 
     private Skill validateSkill(Skill input) {

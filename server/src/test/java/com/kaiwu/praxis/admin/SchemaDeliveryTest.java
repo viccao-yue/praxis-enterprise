@@ -63,6 +63,8 @@ class SchemaDeliveryTest {
                     if (type.equals("timestamp")) type = "timestamp without time zone";
                     // H2 calls text a large object, or a varchar of its maximum length.
                     if (type.equals("character large object")) type = "text";
+                    // H2 reports PostgreSQL bytea as binary varying.
+                    if (type.equals("binary varying") || type.equals("varbinary")) type = "bytea";
                     if (type.equals("character varying")) {
                         long length = rs.getLong(4);
                         type = length >= 1_000_000_000 ? "text" : type + "(" + length + ")";
@@ -145,6 +147,23 @@ class SchemaDeliveryTest {
                     expected.keySet().stream().anyMatch(line -> line.startsWith(kind + " ")),
                     "The delivered schema shows no " + kind + ": " + expected);
         assertTrue(expected.containsValue("character varying(16) not null default 'desktop'"));
+        assertTrue(
+                expected.keySet().stream()
+                        .anyMatch(line -> line.startsWith("column organization_tooling_plugins.")));
+        assertTrue(
+                expected.keySet().stream()
+                        .anyMatch(
+                                line ->
+                                        line.startsWith(
+                                                "column organization_tooling_plugin_archives.")));
+        assertTrue(
+                expected.entrySet().stream()
+                        .anyMatch(
+                                line ->
+                                        line.getKey()
+                                                        .equals(
+                                                                "column organization_tooling_plugin_archives.archive_bytes")
+                                                && line.getValue().startsWith("bytea")));
         assertEquals(
                 String.join("\n", lines(expected)),
                 String.join("\n", lines(describe(new JdbcTemplate(development), H2_INDEXES))));
