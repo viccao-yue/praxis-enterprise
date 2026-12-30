@@ -514,6 +514,9 @@ class ToolingDistributionTest {
     @Test
     void firstPluginCatalogReadSeedsOptionalBundledPlugins() {
         String bearer = adminBearer();
+        String org = org(bearer);
+        // Other test methods in this class share the same organization and may upload plugins.
+        db.update("delete from organization_tooling_plugins where organization_id=?", org);
         var catalog = controller.readPlugins(bearer).getBody();
         assertTrue(catalog.revision() >= 1);
         assertEquals(14, catalog.plugins().size(), "seed must match M10 14 optionalBundles");
