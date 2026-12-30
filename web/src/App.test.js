@@ -32,7 +32,7 @@ const skillCatalog = { revision: 5, skills: [{ id: 'code-review', displayName: '
 const pluginCatalog = {
   revision: 3,
   plugins: [
-    { id: 'dsh-mineru', displayName: 'MinerU', description: '文档解析', source: 'bundled', packageName: 'dsh-mineru', version: '1.0.0', enabled: true },
+    { id: 'dsh-better-sidebar', displayName: '增强右侧栏', description: '工作区文件树与预览侧栏', source: 'bundled', packageName: 'dsh-better-sidebar', version: '0.28.0', enabled: true },
     { id: 'acme-notes', displayName: '笔记插件', description: '会议笔记', source: 'uploaded', packageName: 'acme-notes', version: '0.2.0', sha256: 'abc123', enabled: false },
   ],
 }
@@ -65,7 +65,7 @@ function backend(overrides = {}) {
       revision: 4,
       plugins: [...pluginCatalog.plugins, { id: 'demo-plugin', displayName: '演示插件', description: '', source: 'uploaded', packageName: 'demo-plugin', version: '0.1.0', sha256: 'def456', enabled: true }],
     }),
-    'GET /api/admin/tooling/assignments': () => [{ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: false }, skill: {}, plugin: { 'dsh-mineru': false } }],
+    'GET /api/admin/tooling/assignments': () => [{ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: false }, skill: {}, plugin: { 'dsh-better-sidebar': false } }],
     'GET /api/admin/license': () => ({ installationId: 'install-0001', status: 'active', notAfter: '2030-01-01T00:00:00Z', customer: '示例客户', seats: 50, seatsUsed: 3, features: { sharing: true, modelGateway: false, sessionView: true } }),
     'PUT /api/admin/organization/policy': (body) => body,
     'POST /api/admin/members': (body) => ({ member: { id: 'm-9', ...body, active: true, revision: 1 }, temporaryPassword: 'Temp-Password-0001' }),
@@ -74,7 +74,7 @@ function backend(overrides = {}) {
     'PATCH /api/admin/organization': (body) => body,
     'POST /api/admin/tooling/mcp/filesystem/env/TOKEN/reveal': () => ({ value: 'stored-token-value' }),
     'POST /api/admin/model-providers/company-deepseek/reveal-key': () => ({ key: 'stored-provider-key' }),
-    'GET /api/admin/tooling/assignments/DEPARTMENT/d-1': () => ({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: false }, skill: { 'code-review': true }, plugin: { 'dsh-mineru': false } }),
+    'GET /api/admin/tooling/assignments/DEPARTMENT/d-1': () => ({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 1, mcp: { filesystem: false }, skill: { 'code-review': true }, plugin: { 'dsh-better-sidebar': false } }),
     'PUT /api/admin/tooling/assignments/DEPARTMENT/d-1': (body) => ({ scopeType: 'DEPARTMENT', scopeId: 'd-1', revision: 2, mcp: body.mcp || {}, skill: body.skill || {}, plugin: body.plugin || {} }),
     'GET /api/admin/tooling/assignments/MEMBER/m-2': () => ({ scopeType: 'MEMBER', scopeId: 'm-2', revision: 0, mcp: {}, skill: {}, plugin: {} }),
     'PUT /api/admin/tooling/assignments/MEMBER/m-2': (body) => ({ scopeType: 'MEMBER', scopeId: 'm-2', revision: 1, mcp: body.mcp || {}, skill: body.skill || {}, plugin: body.plugin || {} }),
@@ -482,23 +482,23 @@ describe('console pages', () => {
     expect(heading(wrapper)).toBe('插件库')
     expect(calls.to('GET', '/api/admin/tooling/plugins')).toHaveLength(1)
     expect(calls.to('GET', '/api/admin/tooling/assignments')).toHaveLength(1)
-    expect(wrapper.find('.provider-card h3').text()).toBe('MinerU')
+    expect(wrapper.find('.provider-card h3').text()).toBe('增强右侧栏')
     expect(wrapper.find('.provider-card').classes()).toContain('collapsed')
-    expect(wrapper.text()).toContain('dsh-mineru')
+    expect(wrapper.text()).toContain('dsh-better-sidebar')
     expect(wrapper.text()).toContain('上传插件包')
     expect(wrapper.find('.plugin-upload-input').exists()).toBe(true)
 
     await button(wrapper, '展开').trigger('click')
-    const packageName = wrapper.findAll('input').find(item => item.element.value === 'dsh-mineru')
+    const packageName = wrapper.findAll('input').find(item => item.element.value === 'dsh-better-sidebar')
     expect(packageName.attributes('disabled')).toBeDefined()
-    await wrapper.findAll('input').find(item => item.element.value === 'MinerU').setValue('文档解析')
+    await wrapper.findAll('input').find(item => item.element.value === '增强右侧栏').setValue('工作区侧栏')
 
     await wrapper.find('form.model-form').trigger('submit')
     await flushPromises()
     expect(calls.to('PUT', '/api/admin/tooling/plugins')[0].body).toEqual({
       expectedRevision: 3,
       plugins: [
-        { id: 'dsh-mineru', displayName: '文档解析', description: '文档解析', source: 'bundled', packageName: 'dsh-mineru', version: '1.0.0', enabled: true },
+        { id: 'dsh-better-sidebar', displayName: '工作区侧栏', description: '工作区文件树与预览侧栏', source: 'bundled', packageName: 'dsh-better-sidebar', version: '0.28.0', enabled: true },
         { id: 'acme-notes', displayName: '笔记插件', description: '会议笔记', source: 'uploaded', packageName: 'acme-notes', version: '0.2.0', enabled: false, sha256: 'abc123' },
       ],
     })
@@ -526,14 +526,14 @@ describe('console pages', () => {
     await wrapper.findAll('.assign-member').find(item => item.text().includes('王小明')).trigger('click')
     await flushPromises()
     expect(calls.to('GET', '/api/admin/tooling/assignments/MEMBER/m-2')).toHaveLength(1)
-    expect(wrapper.text()).toContain('MinerU')
+    expect(wrapper.text()).toContain('增强右侧栏')
     expect(wrapper.text()).toContain('部门「研发部」停用')
     const toggle = wrapper.find('.assign-tools .arco-switch')
     expect(toggle.classes()).not.toContain('arco-switch-checked')
     await toggle.trigger('click')
     await button(wrapper, '保存账号关联').trigger('click')
     await flushPromises()
-    expect(calls.to('PUT', '/api/admin/tooling/assignments/MEMBER/m-2')[0].body).toEqual({ expectedRevision: 0, mcp: null, skill: null, plugin: { 'dsh-mineru': true } })
+    expect(calls.to('PUT', '/api/admin/tooling/assignments/MEMBER/m-2')[0].body).toEqual({ expectedRevision: 0, mcp: null, skill: null, plugin: { 'dsh-better-sidebar': true } })
   })
 
   it('edits the Skill catalog', async () => {

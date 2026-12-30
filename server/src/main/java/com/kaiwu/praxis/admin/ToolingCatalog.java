@@ -121,90 +121,152 @@ public class ToolingCatalog {
     private final AuditLog audit;
     private final LicenseService licenses;
 
+    private record BundledSeed(
+            String id,
+            String displayName,
+            String description,
+            String packageName,
+            String version,
+            boolean defaultEnabled) {}
+
+    /**
+     * Core official, mandatory product, and enterprise runtime packages that cannot be toggled off
+     * or overwritten via the organization plugin catalog (aligned with praxis-neo
+     * profiles/shared/composition.json).
+     */
     private static final Set<String> RESERVED_PACKAGES =
             Set.of(
+                    "@deepseek-ai/dsh-base",
+                    "@deepseek-ai/dsh-web-app",
+                    "workdsh-plugin-assets",
                     "workdsh-plugin-connectors",
+                    "workdsh-plugin-official-writing",
+                    "workdsh-plugin-projects",
                     "workdsh-plugin-skills",
                     "workdsh-enterprise-connection",
                     "workdsh-provider-identity-enterprise",
-                    "workdsh-plugin-enterprise-collaboration");
+                    "workdsh-plugin-enterprise-collaboration",
+                    "workdsh-provider-identity-local");
 
     /**
-     * Optional desktop Profile packages. Connectors, skills runtime, enterprise connection and
-     * enterprise identity stay out so MCP / Skill delivery cannot be switched off here.
+     * Previously shipped packages removed in M7/M9/M10; blocked from upload and auto-pruned from
+     * legacy catalog rows.
      */
-    private static final String[][] BUNDLED_PLUGIN_SEED = {
-        {
-            "workdsh-plugin-experts",
-            "专家",
-            "Reusable experts and expert teams.",
-            "workdsh-plugin-experts",
-            "0.1.0-alpha.9"
-        },
-        {
-            "workdsh-plugin-library",
-            "资料库",
-            "Local documents, revisions and task resources.",
-            "workdsh-plugin-library",
-            "0.1.0-alpha.8"
-        },
-        {
-            "workdsh-plugin-knowledge",
-            "知识库",
-            "Knowledge bases, retrieval and grounded Q&A.",
-            "workdsh-plugin-knowledge",
-            "0.2.0-alpha.57"
-        },
-        {
-            "workdsh-plugin-official-writing",
-            "公文写作",
-            "Official document writing and GB/T 9704 export.",
-            "workdsh-plugin-official-writing",
-            "0.1.0-alpha.34"
-        },
-        {
-            "workdsh-plugin-projects",
-            "项目",
-            "Tasks, configurations and assets by project.",
-            "workdsh-plugin-projects",
-            "0.1.0-alpha.4"
-        },
-        {
-            "workdsh-plugin-workbenches",
-            "工作台",
-            "Workbench platform Host services.",
-            "workdsh-plugin-workbenches",
-            "3.0.0-alpha.49"
-        },
-        {"cocofhu-skillhub", "SkillHub", "Community skill hub.", "@cocofhu/skillhub", "0.2.16"},
-        {"dshmarket", "插件市场", "Community plugin marketplace.", "dshmarket", "1.66.8"},
-        {"dsh-ui-appearance", "外观", "Appearance settings.", "dsh-ui-appearance", "0.1.23"},
-        {"dsh-better-sidebar", "侧栏", "Sidebar enhancements.", "dsh-better-sidebar", "0.28.0"},
-        {"xmanrui-dsh-im", "即时消息", "Instant messaging.", "@xmanrui/dsh-im", "5.4.0"},
-        {"dsh-mnemon", "记忆", "Session memory.", "dsh-mnemon", "0.5.47"},
-        {"dsh-vision-plugin", "视觉", "Vision tools.", "dsh-vision-plugin", "1.4.0"},
-        {"dsh-mineru", "MinerU", "Document parsing with MinerU.", "dsh-mineru", "0.1.15"},
-        {"dsh-remotion", "Remotion", "Video composition.", "dsh-remotion", "0.7.0"},
-        {"dsh-comfyui", "ComfyUI", "Image generation with ComfyUI.", "dsh-comfyui", "0.5.5"},
-        {"dsh-playwright-browser", "浏览器", "Browser automation.", "dsh-playwright-browser", "0.1.3"},
-        {
-            "bittersmilezzz-dsh-asr-voice",
-            "语音",
-            "Speech recognition.",
-            "@bittersmilezzz/dsh-asr-voice",
-            "0.4.7"
-        },
-        {"dsh-free-search", "搜索", "Web search.", "dsh-free-search", "0.9.31"},
-        {"dsh-context", "上下文", "Context tools.", "dsh-context", "0.85.1"},
-        {
-            "dsh-connect-workbuddy",
-            "WorkBuddy",
-            "WorkBuddy connection.",
-            "dsh-connect-workbuddy",
-            "5.36.1"
-        },
-        {"dsh-session-cleaner", "会话清理", "Session cleaner.", "dsh-session-cleaner", "0.7.9"}
-    };
+    private static final Set<String> RETIRED_PACKAGES =
+            Set.of(
+                    "@deepseek-ai/dsh-experimental-auto-review",
+                    "dsh-ui-appearance",
+                    "dsh-playwright-browser",
+                    "dsh-mineru",
+                    "dsh-vision-plugin",
+                    "dsh-drawai",
+                    "workdsh-plugin-library",
+                    "workdsh-plugin-knowledge");
+
+    /**
+     * Optional desktop Profile packages aligned 1:1 with praxis-neo
+     * profiles/shared/composition.json (`optionalBundles` and `defaultDisabledBundles`).
+     */
+    private static final List<BundledSeed> BUNDLED_PLUGIN_SEED =
+            List.of(
+                    new BundledSeed(
+                            "workdsh-plugin-experts",
+                            "数字员工与编队",
+                            "自定义数字员工角色、方法论、召唤入口与多智能体编队协同。",
+                            "workdsh-plugin-experts",
+                            "0.1.0-alpha.9",
+                            false),
+                    new BundledSeed(
+                            "workdsh-plugin-workbenches",
+                            "应用工作台框架",
+                            "用于开发、离线导入与运行定制业务工作台的平台底座。",
+                            "workdsh-plugin-workbenches",
+                            "3.0.0-alpha.49",
+                            false),
+                    new BundledSeed(
+                            "cocofhu-skillhub",
+                            "SkillHub 在线技能广场",
+                            "在对话中联网搜索、安装与管理 SkillHub 社区技能。",
+                            "@cocofhu/skillhub",
+                            "0.2.16",
+                            false),
+                    new BundledSeed(
+                            "dshmarket",
+                            "DSH 社区插件市场",
+                            "可视化浏览、搜索并一键安装社区第三方 DSH 插件。",
+                            "dshmarket",
+                            "1.66.8",
+                            false),
+                    new BundledSeed(
+                            "dsh-better-sidebar",
+                            "增强右侧栏",
+                            "按会话独立展示工作区文件树、文档预览与代码编辑侧栏。",
+                            "dsh-better-sidebar",
+                            "0.28.0",
+                            true),
+                    new BundledSeed(
+                            "xmanrui-dsh-im",
+                            "IM 机器人接入",
+                            "将企微、飞书、钉钉、微信、QQ 等 IM 及邮件接入工作台。",
+                            "@xmanrui/dsh-im",
+                            "5.4.0",
+                            false),
+                    new BundledSeed(
+                            "dsh-mnemon",
+                            "长期记忆系统",
+                            "跨会话分层记忆与自动回忆，支持在设置中微调策略。",
+                            "dsh-mnemon",
+                            "0.5.47",
+                            true),
+                    new BundledSeed(
+                            "dsh-remotion",
+                            "Remotion 视频生成",
+                            "基于 React 编排与渲染演示视频的创作技能。",
+                            "dsh-remotion",
+                            "0.7.0",
+                            false),
+                    new BundledSeed(
+                            "dsh-comfyui",
+                            "ComfyUI 图像工作流",
+                            "驱动本地或远端 ComfyUI 服务生成图片与管理工作流。",
+                            "dsh-comfyui",
+                            "0.5.5",
+                            false),
+                    new BundledSeed(
+                            "bittersmilezzz-dsh-asr-voice",
+                            "语音输入与语音对话",
+                            "在输入框提供麦克风语音转写与实时语音对话能力。",
+                            "@bittersmilezzz/dsh-asr-voice",
+                            "0.4.7",
+                            false),
+                    new BundledSeed(
+                            "dsh-free-search",
+                            "联网多引擎搜索",
+                            "接入 Bing、DuckDuckGo、Baidu、SearXNG 等联网搜索引擎。",
+                            "dsh-free-search",
+                            "0.9.31",
+                            false),
+                    new BundledSeed(
+                            "dsh-context",
+                            "上下文消耗洞察",
+                            "查看每轮上下文 Token 构成与演化曲线。",
+                            "dsh-context",
+                            "0.85.1",
+                            true),
+                    new BundledSeed(
+                            "dsh-connect-workbuddy",
+                            "WorkBuddy 模型桥接",
+                            "复用本机登录的 WorkBuddy 客户端模型目录与积分概览。",
+                            "dsh-connect-workbuddy",
+                            "5.36.1",
+                            false),
+                    new BundledSeed(
+                            "dsh-session-cleaner",
+                            "会话回收站",
+                            "支持将历史会话与子代理树原子移入回收站、搜索恢复或彻底清理。",
+                            "dsh-session-cleaner",
+                            "0.7.9",
+                            true));
 
     public ToolingCatalog(
             JdbcTemplate db,
@@ -393,6 +455,7 @@ public class ToolingCatalog {
         return readPlugins(actor);
     }
 
+    @Transactional
     public PluginArchive downloadPluginArchive(AuthService.Actor actor, String pluginId) {
         auth.requireReady(actor);
         auth.requireAdmin(actor);
@@ -464,6 +527,7 @@ public class ToolingCatalog {
                 .toList();
     }
 
+    @Transactional
     public Assignment readAssignment(AuthService.Actor actor, String scopeType, String scopeId) {
         auth.requireReady(actor);
         auth.requireAdmin(actor);
@@ -782,7 +846,7 @@ public class ToolingCatalog {
                                                 rs.getString(2),
                                                 new TypeReference<List<Plugin>>() {})),
                         org);
-        if (!rows.isEmpty()) return rows.get(0);
+        if (!rows.isEmpty()) return reconcileStoredPlugins(org, rows.get(0));
         db.queryForObject("select id from organizations where id=? for update", String.class, org);
         rows =
                 db.query(
@@ -794,10 +858,40 @@ public class ToolingCatalog {
                                                 rs.getString(2),
                                                 new TypeReference<List<Plugin>>() {})),
                         org);
-        if (!rows.isEmpty()) return rows.get(0);
+        if (!rows.isEmpty()) return reconcileStoredPlugins(org, rows.get(0));
         List<Plugin> seed = bundledPluginSeed();
         persistPlugin(org, 0, seed);
         return new StoredPlugin(1, seed);
+    }
+
+    /**
+     * Automatically prune retired or core-mandatory bundled entries from legacy catalogs seeded
+     * before M10 alignment, keeping all valid bundled settings and uploaded plugins intact.
+     */
+    private StoredPlugin reconcileStoredPlugins(String org, StoredPlugin stored) {
+        boolean needsPrune =
+                stored.plugins().stream()
+                        .anyMatch(
+                                item ->
+                                        "bundled".equals(item.source())
+                                                && (RETIRED_PACKAGES.contains(item.packageName())
+                                                        || RESERVED_PACKAGES.contains(
+                                                                item.packageName())));
+        if (!needsPrune) return stored;
+        db.queryForObject("select id from organizations where id=? for update", String.class, org);
+        List<Plugin> cleaned =
+                stored.plugins().stream()
+                        .filter(
+                                item ->
+                                        !("bundled".equals(item.source())
+                                                && (RETIRED_PACKAGES.contains(item.packageName())
+                                                        || RESERVED_PACKAGES.contains(
+                                                                item.packageName()))))
+                        .toList();
+        persistPlugin(org, stored.revision(), cleaned);
+        Set<String> keptIds = cleaned.stream().map(Plugin::id).collect(Collectors.toSet());
+        pruneOverrides(org, "plugin", keptIds);
+        return new StoredPlugin(stored.revision() + 1, cleaned);
     }
 
     private <T> List<T> decodeList(String payload, TypeReference<List<T>> type) {
@@ -1023,7 +1117,7 @@ public class ToolingCatalog {
                 || input.displayName().isBlank()
                 || input.displayName().length() > 128) bad("Invalid MCP display name");
         if (input.transport() == null
-                || !List.of("stdio", "sse", "http").contains(input.transport()))
+                || !List.of("stdio", "sse", "http", "streamable-http").contains(input.transport()))
             bad("Invalid MCP transport");
         if (input.args() != null && input.args().stream().anyMatch(Objects::isNull))
             bad("Invalid MCP arg");
@@ -1117,7 +1211,9 @@ public class ToolingCatalog {
 
     private static void rejectReservedPackage(String packageName) {
         if (RESERVED_PACKAGES.contains(packageName))
-            bad("This plugin is part of the tooling runtime and cannot be catalogued");
+            bad("This plugin is part of the core runtime and cannot be catalogued");
+        if (RETIRED_PACKAGES.contains(packageName))
+            bad("This plugin has been retired and cannot be catalogued");
     }
 
     private void upsertArchive(String org, String pluginId, String sha256, byte[] archive) {
@@ -1175,8 +1271,17 @@ public class ToolingCatalog {
 
     private static List<Plugin> bundledPluginSeed() {
         List<Plugin> seed = new ArrayList<>();
-        for (String[] row : BUNDLED_PLUGIN_SEED) {
-            seed.add(new Plugin(row[0], row[1], row[2], "bundled", row[3], row[4], null, true));
+        for (BundledSeed row : BUNDLED_PLUGIN_SEED) {
+            seed.add(
+                    new Plugin(
+                            row.id(),
+                            row.displayName(),
+                            row.description(),
+                            "bundled",
+                            row.packageName(),
+                            row.version(),
+                            null,
+                            row.defaultEnabled()));
         }
         return List.copyOf(seed);
     }

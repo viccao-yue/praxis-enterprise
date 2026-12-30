@@ -8,6 +8,9 @@
 | ---- | ---- | ---- |
 | GET/PUT | `/api/admin/tooling/mcp` | MCP 目录；`env`/`headers` 值不回传明文，仅 `hasValue` |
 | GET/PUT | `/api/admin/tooling/skills` | Skill 目录 |
+| GET/PUT | `/api/admin/tooling/plugins` | 插件目录（默认与 `praxis-neo` M10 `optionalBundles` 14 项对齐：4 项默认启用 + 10 项出厂长关；支持上传 `.tgz`） |
+| POST | `/api/admin/tooling/plugins/upload` | 上传 `.tgz` 插件包（上限 64MB，禁止核心必装包与已退役包） |
+| GET | `/api/admin/tooling/plugins/{id}/archive` | 管理员下载已上传插件 `.tgz` |
 | POST | `/api/admin/tooling/mcp/{id}/env/{name}/reveal` | 查看已保存环境变量 |
 | POST | `/api/admin/tooling/mcp/{id}/headers/{name}/reveal` | 查看已保存 Header 值 |
 | GET | `/api/admin/tooling/assignments` | 列出全部非空的部门/成员覆盖 |
@@ -64,10 +67,15 @@ Authorization: Bearer <desktop-session>
 ## MCP 字段
 
 - `id`：小写字母开头，仅含小写字母、数字、`_`、`-`，最多 64 位
-- `transport`: `stdio` | `sse` | `http`
+- `transport`: `stdio` | `sse` | `http` | `streamable-http`
 - `stdio` 使用 `command` + `args`
-- `sse` / `http` 使用 `url` + 可选 `headers`
+- `sse` / `http` / `streamable-http` 使用 `url` + 可选 `headers`
 - `env` / `headers`: `{ name, hasValue, value }`；管理端读回时 `value` 为空，成员拉取时为明文；服务端加密存储
+
+## 插件目录边界（对齐 M10 `composition.json`）
+
+- 默认种子仅包含 14 个可选包（4 项默认启用：`dsh-better-sidebar`、`dsh-mnemon`、`dsh-context`、`dsh-session-cleaner`；10 项默认关闭：`workdsh-plugin-experts`、`workdsh-plugin-workbenches`、`@cocofhu/skillhub`、`dshmarket`、`@xmanrui/dsh-im`、`dsh-remotion`、`dsh-comfyui`、`@bittersmilezzz/dsh-asr-voice`、`dsh-free-search`、`dsh-connect-workbuddy`）。
+- 核心官方/必装产品/企业运行包（如 `workdsh-plugin-assets`、`workdsh-plugin-official-writing`、`workdsh-plugin-projects`、`workdsh-plugin-connectors`、`workdsh-plugin-skills` 等）及 M7/M9/M10 已退役包（如 `dsh-mineru`、`dsh-vision-plugin`、`dsh-ui-appearance`、`dsh-playwright-browser`、`workdsh-plugin-library`、`workdsh-plugin-knowledge`、`@deepseek-ai/dsh-experimental-auto-review`、`dsh-drawai`）不得编目或上传；老库中遗留的上述内置项在读取时自动清理。
 
 保存时 `value` 留空表示沿用已保存的值。已保存的值按「MCP id + 字段名」匹配，所以修改 MCP id 或字段名后必须重新填写，否则保存返回 400。
 
