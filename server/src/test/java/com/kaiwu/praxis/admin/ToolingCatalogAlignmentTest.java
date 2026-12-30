@@ -69,11 +69,7 @@ class ToolingCatalogAlignmentTest {
                         .map(ToolingCatalog.Plugin::id)
                         .toList();
         assertEquals(
-                List.of(
-                        "dsh-better-sidebar",
-                        "dsh-mnemon",
-                        "dsh-context",
-                        "dsh-session-cleaner"),
+                List.of("dsh-better-sidebar", "dsh-mnemon", "dsh-context", "dsh-session-cleaner"),
                 enabledIds);
 
         // 2. Member receives only the 4 default-enabled optional bundles by default.
@@ -100,10 +96,7 @@ class ToolingCatalogAlignmentTest {
                                     controller.uploadPlugin(
                                             bearer,
                                             new MockMultipartFile(
-                                                    "file",
-                                                    "pkg.tgz",
-                                                    "application/gzip",
-                                                    tgz),
+                                                    "file", "pkg.tgz", "application/gzip", tgz),
                                             null));
             assertEquals(400, err.getStatusCode().value(), "expected 400 for " + blocked);
         }

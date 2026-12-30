@@ -522,7 +522,9 @@ class ToolingDistributionTest {
         assertEquals(14, catalog.plugins().size(), "seed must match M10 14 optionalBundles");
         var byId =
                 catalog.plugins().stream()
-                        .collect(java.util.stream.Collectors.toMap(ToolingCatalog.Plugin::id, p -> p));
+                        .collect(
+                                java.util.stream.Collectors.toMap(
+                                        ToolingCatalog.Plugin::id, p -> p));
         assertTrue(
                 byId.keySet()
                         .containsAll(
@@ -541,11 +543,7 @@ class ToolingDistributionTest {
                         .map(ToolingCatalog.Plugin::id)
                         .toList();
         assertEquals(
-                List.of(
-                        "dsh-better-sidebar",
-                        "dsh-mnemon",
-                        "dsh-context",
-                        "dsh-session-cleaner"),
+                List.of("dsh-better-sidebar", "dsh-mnemon", "dsh-context", "dsh-session-cleaner"),
                 defaultEnabledIds);
         assertFalse(byId.get("workdsh-plugin-experts").enabled());
         assertFalse(byId.get("dsh-comfyui").enabled());
