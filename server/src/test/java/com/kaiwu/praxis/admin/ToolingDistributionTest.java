@@ -516,20 +516,57 @@ class ToolingDistributionTest {
         String bearer = adminBearer();
         var catalog = controller.readPlugins(bearer).getBody();
         assertTrue(catalog.revision() >= 1);
-        var ids = catalog.plugins().stream().map(ToolingCatalog.Plugin::id).toList();
+        assertEquals(14, catalog.plugins().size(), "seed must match M10 14 optionalBundles");
+        var byId =
+                catalog.plugins().stream()
+                        .collect(java.util.stream.Collectors.toMap(ToolingCatalog.Plugin::id, p -> p));
         assertTrue(
-                ids.containsAll(
-                        List.of("workdsh-plugin-experts", "dsh-mineru", "dsh-vision-plugin")));
-        assertTrue(catalog.plugins().stream().allMatch(ToolingCatalog.Plugin::enabled));
+                byId.keySet()
+                        .containsAll(
+                                List.of(
+                                        "workdsh-plugin-experts",
+                                        "workdsh-plugin-workbenches",
+                                        "dsh-better-sidebar",
+                                        "dsh-mnemon",
+                                        "dsh-context",
+                                        "dsh-session-cleaner",
+                                        "dsh-comfyui")));
+        // Default-enabled vs default-disabled matches composition.json defaultDisabledBundles
+        var defaultEnabledIds =
+                catalog.plugins().stream()
+                        .filter(ToolingCatalog.Plugin::enabled)
+                        .map(ToolingCatalog.Plugin::id)
+                        .toList();
+        assertEquals(
+                List.of(
+                        "dsh-better-sidebar",
+                        "dsh-mnemon",
+                        "dsh-context",
+                        "dsh-session-cleaner"),
+                defaultEnabledIds);
+        assertFalse(byId.get("workdsh-plugin-experts").enabled());
+        assertFalse(byId.get("dsh-comfyui").enabled());
+        // Core mandatory and retired packages must stay out of the toggleable catalog.
         assertTrue(
                 catalog.plugins().stream()
                         .noneMatch(
                                 item ->
                                         List.of(
+                                                        "@deepseek-ai/dsh-base",
+                                                        "@deepseek-ai/dsh-web-app",
+                                                        "workdsh-plugin-assets",
                                                         "workdsh-plugin-connectors",
+                                                        "workdsh-plugin-official-writing",
+                                                        "workdsh-plugin-projects",
                                                         "workdsh-plugin-skills",
                                                         "workdsh-enterprise-connection",
-                                                        "workdsh-provider-identity-enterprise")
+                                                        "workdsh-provider-identity-enterprise",
+                                                        "dsh-mineru",
+                                                        "dsh-vision-plugin",
+                                                        "dsh-ui-appearance",
+                                                        "dsh-playwright-browser",
+                                                        "workdsh-plugin-library",
+                                                        "workdsh-plugin-knowledge")
                                                 .contains(item.packageName())));
         assertEquals(
                 catalog.revision(),
@@ -539,9 +576,9 @@ class ToolingDistributionTest {
         var delivered = controller.memberTooling(memberBearer).getBody();
         assertEquals(catalog.revision(), delivered.pluginRevision());
         assertEquals(
-                catalog.plugins().size(),
+                4,
                 delivered.plugins().size(),
-                "enabled bundled plugins are delivered by default");
+                "only the 4 default-enabled optional bundled plugins are delivered by default");
         assertTrue(delivered.plugins().stream().allMatch(ToolingCatalog.Plugin::enabled));
     }
 
@@ -567,6 +604,27 @@ class ToolingDistributionTest {
                                 bearer,
                                 "connectors.tgz",
                                 pluginArchive("workdsh-plugin-connectors", "1.0.0", true)));
+        assertStatus(
+                400,
+                () ->
+                        upload(
+                                bearer,
+                                "assets.tgz",
+                                pluginArchive("workdsh-plugin-assets", "1.0.0", true)));
+        assertStatus(
+                400,
+                () ->
+                        upload(
+                                bearer,
+                                "retired-mineru.tgz",
+                                pluginArchive("dsh-mineru", "0.1.15", true)));
+        assertStatus(
+                400,
+                () ->
+                        upload(
+                                bearer,
+                                "retired-library.tgz",
+                                pluginArchive("workdsh-plugin-library", "0.1.0", true)));
         assertStatus(400, () -> upload(bearer, "plain.tgz", "not-a-gzip".getBytes()));
 
         var uploaded =
@@ -588,13 +646,24 @@ class ToolingDistributionTest {
         String allowed = member(org, leaf);
         String denied = member(org, null);
         overridePlugin(bearer, "DEPARTMENT", root, Map.of("demo-plugin", false));
-        overridePlugin(bearer, "MEMBER", allowed, Map.of("demo-plugin", true, "dsh-mineru", false));
+        overridePlugin(
+                bearer,
+                "MEMBER",
+                allowed,
+                Map.of(
+                        "demo-plugin", true,
+                        "dsh-better-sidebar", false,
+                        "workdsh-plugin-experts", true));
 
         var allowedPull = controller.memberTooling(memberBearer(allowed)).getBody();
         assertTrue(
                 allowedPull.plugins().stream().anyMatch(item -> item.id().equals("demo-plugin")));
         assertTrue(
-                allowedPull.plugins().stream().noneMatch(item -> item.id().equals("dsh-mineru")));
+                allowedPull.plugins().stream()
+                        .anyMatch(item -> item.id().equals("workdsh-plugin-experts")));
+        assertTrue(
+                allowedPull.plugins().stream()
+                        .noneMatch(item -> item.id().equals("dsh-better-sidebar")));
         assertEquals(
                 stored.length,
                 controller
@@ -608,6 +677,41 @@ class ToolingDistributionTest {
         assertStatus(
                 403,
                 () -> controller.downloadMemberPluginArchive(memberBearer(denied), "demo-plugin"));
+    }
+
+    @Test
+    void legacySeededRetiredAndCorePluginsAreAutoPrunedOnRead() throws Exception {
+        String bearer = adminBearer();
+        String org = org(bearer);
+        controller.readPlugins(bearer);
+        long revBefore =
+                db.queryForObject(
+                        "select revision from organization_tooling_plugins where organization_id=?",
+                        Long.class,
+                        org);
+        String legacyJson =
+                """
+                [
+                  {"id":"dsh-mineru","displayName":"MinerU","description":"","source":"bundled","packageName":"dsh-mineru","version":"0.1.15","sha256":null,"enabled":true},
+                  {"id":"workdsh-plugin-library","displayName":"资料库","description":"","source":"bundled","packageName":"workdsh-plugin-library","version":"0.1.0","sha256":null,"enabled":true},
+                  {"id":"workdsh-plugin-official-writing","displayName":"公文写作","description":"","source":"bundled","packageName":"workdsh-plugin-official-writing","version":"0.1.0","sha256":null,"enabled":true},
+                  {"id":"dsh-better-sidebar","displayName":"增强右侧栏","description":"","source":"bundled","packageName":"dsh-better-sidebar","version":"0.28.0","sha256":null,"enabled":true},
+                  {"id":"acme-custom","displayName":"自定义","description":"","source":"uploaded","packageName":"acme-custom","version":"1.0.0","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","enabled":true}
+                ]
+                """;
+        db.update(
+                "update organization_tooling_plugins set revision=?,plugins_json=? where organization_id=?",
+                revBefore + 1,
+                legacyJson,
+                org);
+
+        var catalog = controller.readPlugins(bearer).getBody();
+        assertEquals(revBefore + 2, catalog.revision());
+        var ids = catalog.plugins().stream().map(ToolingCatalog.Plugin::id).toList();
+        assertEquals(List.of("dsh-better-sidebar", "acme-custom"), ids);
+
+        // Restore clean seed for any subsequent tests sharing the organization row.
+        db.update("delete from organization_tooling_plugins where organization_id=?", org);
     }
 
     @Test
